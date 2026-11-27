@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { apiClient } from "@/utils/apiClient";
 import EventCycleWorkspace, { type EventCycle } from "./EventCycleWorkspace";
-import { EVENT_CONTEXT_CHANGE_EVENT, getSelectedEventId } from "@/utils/eventContext";
 
 const ITEMS_PER_PAGE = 5;
 
@@ -17,18 +16,6 @@ export default function EventTable() {
   const [availableYears, setAvailableYears] = useState<number[]>([]);
   const [totalPages, setTotalPages] = useState(1);
   const [totalRecords, setTotalRecords] = useState(0);
-  const [selectedEventId, setSelectedEventIdState] = useState("");
-
-  useEffect(() => {
-    setSelectedEventIdState(getSelectedEventId() || "");
-    const handleSelectionChange = (event: Event) => {
-      const eventId = (event as CustomEvent<{ eventId: string }>).detail?.eventId;
-      if (eventId) setSelectedEventIdState(eventId);
-    };
-    window.addEventListener(EVENT_CONTEXT_CHANGE_EVENT, handleSelectionChange);
-    return () => window.removeEventListener(EVENT_CONTEXT_CHANGE_EVENT, handleSelectionChange);
-  }, []);
-
   useEffect(() => {
     const handleCreated = () => {
       setCurrentPage(1);
@@ -85,7 +72,6 @@ export default function EventTable() {
         events={events}
         loading={loading}
         loadError={loadError}
-        selectedEventId={selectedEventId}
         yearFilter={yearFilter}
         availableYears={availableYears}
         onYearChange={(year) => {

@@ -6,11 +6,13 @@ import { Menu, LogOut, ChevronDown } from "lucide-react";
 import PageBreadcrumb from "@/components/common/PageBreadcrumb";
 import { apiClient } from "@/utils/apiClient";
 import { EVENT_CONTEXT_CHANGE_EVENT, EVENT_CONTEXT_STORAGE_KEY, getSelectedEventId, setSelectedEventId } from "@/utils/eventContext";
+import { dashboardDemoEvents, useDashboardDemoEvent } from "./DashboardDemoEvent";
 
 interface HeaderEvent {
   id: string;
   name: string;
   event_year: number;
+  is_active: boolean;
 }
 
 interface HeaderProps {
@@ -19,6 +21,8 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu }) => {
   const pathname = usePathname();
+  const isDashboard = pathname === "/";
+  const { demoEvent, setDemoEvent } = useDashboardDemoEvent();
   const [userDropdown, setUserDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [userName, setUserName] = useState("Admin User");
@@ -27,29 +31,30 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu }) => {
   const [selectedEventId, setSelectedEventIdState] = useState("");
   const [eventsLoading, setEventsLoading] = useState(true);
 
-  const loadEvents = useCallback(async () => {
+  const loadEvents = useCallback(async (signal: AbortSignal) => {
     setEventsLoading(true);
     try {
-      const response = await apiClient("/events?page=1&limit=1000");
+      const response = await apiClient("/events?page=1&limit=1000", { signal });
       const result = await response.json();
-      if (!result.success) return;
+      if (signal.aborted || !result.success) return;
 
       const availableEvents: HeaderEvent[] = result.data || [];
       setEvents(availableEvents);
       const storedId = getSelectedEventId();
       const selected = availableEvents.find((event) => event.id === storedId)
-        || availableEvents.find((event: any) => event.is_active)
+        || availableEvents.find((event) => event.is_active)
         || availableEvents[0];
       if (selected) {
         setSelectedEventIdState(selected.id);
         if (selected.id !== storedId) setSelectedEventId(selected.id);
       } else {
         setSelectedEventIdState("");
+        window.localStorage.removeItem(EVENT_CONTEXT_STORAGE_KEY);
       }
     } catch (error) {
-      console.error("Failed to load event cycles for the header selector:", error);
+      if (!signal.aborted) console.error("Failed to load event cycles for the header selector:", error);
     } finally {
-      setEventsLoading(false);
+      if (!signal.aborted) setEventsLoading(false);
     }
   }, []);
 
@@ -69,13 +74,15 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu }) => {
   }, []);
 
   useEffect(() => {
-    loadEvents();
+    if (isDashboard) return;
+    const controller = new AbortController();
+    void loadEvents(controller.signal);
 
     const handleSelectionChange = (event: Event) => {
       const selectedId = (event as CustomEvent<{ eventId: string }>).detail?.eventId;
       if (selectedId) setSelectedEventIdState(selectedId);
     };
-    const handleEventsUpdated = () => loadEvents();
+    const handleEventsUpdated = () => void loadEvents(controller.signal);
     const handleStorageChange = (event: StorageEvent) => {
       if (event.key === EVENT_CONTEXT_STORAGE_KEY) {
         setSelectedEventIdState(event.newValue || "");
@@ -86,14 +93,17 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu }) => {
     window.addEventListener(EVENT_CONTEXT_CHANGE_EVENT, handleSelectionChange);
     window.addEventListener("event-created", handleEventsUpdated);
     window.addEventListener("event-updated", handleEventsUpdated);
+    window.addEventListener("event-deleted", handleEventsUpdated);
     window.addEventListener("storage", handleStorageChange);
     return () => {
+      controller.abort();
       window.removeEventListener(EVENT_CONTEXT_CHANGE_EVENT, handleSelectionChange);
       window.removeEventListener("event-created", handleEventsUpdated);
       window.removeEventListener("event-updated", handleEventsUpdated);
+      window.removeEventListener("event-deleted", handleEventsUpdated);
       window.removeEventListener("storage", handleStorageChange);
     };
-  }, [loadEvents]);
+  }, [isDashboard, loadEvents]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -142,19 +152,30 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu }) => {
           <select
             aria-label="Select event cycle"
             title="Select event cycle"
-            value={selectedEventId}
-            disabled={eventsLoading || events.length === 0}
+            value={isDashboard ? demoEvent : selectedEventId}
+            disabled={!isDashboard && (eventsLoading || events.length === 0)}
             onChange={(event) => {
+              if (isDashboard) {
+                const selection = dashboardDemoEvents.find((name) => name === event.target.value);
+                if (selection) setDemoEvent(selection);
+                return;
+              }
               setSelectedEventIdState(event.target.value);
               setSelectedEventId(event.target.value);
             }}
             className="h-10 w-[min(42vw,12rem)] appearance-none truncate rounded-lg border border-slate-200 bg-white py-2 pl-3 pr-8 text-xs font-medium text-slate-700 shadow-sm outline-none transition hover:border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:cursor-wait disabled:bg-slate-50 sm:w-56"
           >
-            {eventsLoading && <option value="">Loading events...</option>}
-            {!eventsLoading && events.length === 0 && <option value="">No event cycles</option>}
-            {events.map((event) => (
-              <option key={event.id} value={event.id}>{event.name}</option>
-            ))}
+            {isDashboard ? dashboardDemoEvents.map((name) => (
+              <option key={name} value={name}>{name}</option>
+            )) : (
+              <>
+                {eventsLoading && <option value="">Loading events...</option>}
+                {!eventsLoading && events.length === 0 && <option value="">No event cycles</option>}
+                {events.map((event) => (
+                  <option key={event.id} value={event.id}>{event.name}</option>
+                ))}
+              </>
+            )}
           </select>
           <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
         </div>

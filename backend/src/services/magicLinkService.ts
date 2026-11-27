@@ -20,7 +20,7 @@ export const getFrontendBaseUrl = (): string =>
   (process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '');
 
 export const buildMagicLink = (token: string): string =>
-  `${getFrontendBaseUrl()}/gp-application/view/${token}`;
+  `${getFrontendBaseUrl()}/gp-application/details/${token}`;
 
 // Constant-time string comparison (used for email matching).
 export const safeEqual = (a: string, b: string): boolean => {

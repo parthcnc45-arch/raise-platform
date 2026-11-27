@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Logo from "@/components/common/Logo";
 import { apiClient } from "@/utils/apiClient";
@@ -146,6 +147,17 @@ export default function SignInForm() {
           </Button>
         </div>
       </form>
+
+      {/* GP applicants use a separate email-link portal, not this admin login */}
+      <div className="mt-8 border-t border-slate-200 pt-6 text-center text-sm text-slate-500">
+        Applying as a GP?{" "}
+        <Link
+          href="/gp-portal"
+          className="font-semibold text-[#2d9ab7] underline-offset-4 transition-colors hover:text-[#258399] hover:underline"
+        >
+          Go to the GP Applicant Portal
+        </Link>
+      </div>
     </div>
   );
 }

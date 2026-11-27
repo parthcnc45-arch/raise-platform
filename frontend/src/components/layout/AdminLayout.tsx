@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
+import { DashboardDemoEventProvider } from "./DashboardDemoEvent";
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -30,22 +31,22 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900">
-      {/* Sidebar */}
-      <Sidebar
-        isOpen={isSidebarOpen}
-        setIsOpen={setIsSidebarOpen}
-        isMobileOpen={isMobileOpen}
-        setIsMobileOpen={setIsMobileOpen}
-      />
+    <DashboardDemoEventProvider>
+      <div className="flex min-h-screen bg-slate-50 text-slate-900">
+        <Sidebar
+          isOpen={isSidebarOpen}
+          setIsOpen={setIsSidebarOpen}
+          isMobileOpen={isMobileOpen}
+          setIsMobileOpen={setIsMobileOpen}
+        />
 
-      {/* Main Content Area */}
-      <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
-        <Header onToggleMobileMenu={() => setIsMobileOpen(true)} />
-        <main className="flex flex-1 flex-col overflow-y-auto p-4 md:p-6 2xl:p-8">
-          <div className="flex flex-1 flex-col w-full">{children}</div>
-        </main>
+        <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
+          <Header onToggleMobileMenu={() => setIsMobileOpen(true)} />
+          <main className="flex flex-1 flex-col overflow-y-auto p-4 md:p-6 2xl:p-8">
+            <div className="flex flex-1 flex-col w-full">{children}</div>
+          </main>
+        </div>
       </div>
-    </div>
+    </DashboardDemoEventProvider>
   );
 }

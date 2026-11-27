@@ -17,6 +17,7 @@ const formatEvent = async (event: any) => {
     event_year: event.event_year,
     application_end_date: event.application_end_date,
     is_active: event.is_active,
+    is_selected: event.is_selected,
     application_count: applicationCount || 0,
     created_at: event.created_at,
     updated_at: event.updated_at,
@@ -33,6 +34,26 @@ const isEventNameTaken = async (name: string, excludeId?: string): Promise<boole
 };
 
 const DUPLICATE_NAME_MESSAGE = 'An event with this name already exists';
+
+export const selectGpIntakeEvent = async (req: Request, res: Response) => {
+  const { id } = req.params;
+  if (typeof id !== 'string' || !UUID_REGEX.test(id)) {
+    return res.status(400).json({ success: false, message: 'Invalid event ID format' });
+  }
+
+  try {
+    const { error } = await supabase.rpc('select_gp_intake_event', { event_id: id });
+    if (error?.code === '22023') {
+      return res.status(409).json({ success: false, message: 'Select an active event cycle.' });
+    }
+    if (error) throw error;
+
+    return res.status(200).json({ success: true, message: 'GP intake event updated.' });
+  } catch (error) {
+    console.error('Error selecting the GP intake event:', error);
+    return res.status(500).json({ success: false, message: 'Could not update the GP intake event.' });
+  }
+};
 
 export const getEvents = async (req: Request, res: Response) => {
   try {
@@ -189,6 +210,18 @@ export const createEvent = async (req: Request, res: Response) => {
         success: false,
         message: insertError?.message || 'Failed to create event',
       });
+    }
+
+    // INSERT RETURNING captures the row before the selection trigger updates it.
+    if (typeof newEvent.is_selected === 'boolean') {
+      const { data: selection, error } = await supabase
+        .from('events')
+        .select('is_selected')
+        .eq('id', newEvent.id)
+        .maybeSingle();
+
+      if (error) console.error('Error reading the new event selection:', error);
+      if (selection) newEvent.is_selected = selection.is_selected;
     }
 
     return res.status(201).json({

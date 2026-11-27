@@ -3,7 +3,9 @@
 import React, { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import Badge from "@/components/ui/Badge";
+import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
+import Select from "@/components/ui/Select";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/Table";
 import Pagination from "@/components/ui/Pagination";
 import Toast from "@/components/ui/Toast";
@@ -12,8 +14,8 @@ import ViewGPApplicationModal from "./ViewGPApplicationModal";
 import EditGPApplicationModal from "./EditGPApplicationModal";
 import GPApplicationLinkDetailsModal from "./GPApplicationLinkDetailsModal";
 import { apiClient } from "@/utils/apiClient";
+import { EVENT_CONTEXT_CHANGE_EVENT, getSelectedEventId } from "@/utils/eventContext";
 import {
-  MoreHorizontal,
   Search,
   Eye,
   Link2,
@@ -21,18 +23,32 @@ import {
   Edit2,
   Send,
   Trash2,
-  FileText,
-  Clock,
-  CheckCircle2,
-  XCircle,
-  RefreshCw,
+  ChevronDown,
+  CircleAlert,
+  Target,
 } from "lucide-react";
 
+const ITEMS_PER_PAGE = 10;
+
+const STATUS_OPTIONS = [
+  { value: "pending", label: "Pending" },
+  { value: "successful", label: "Invitation Sent" },
+  { value: "resended", label: "Link Resent" },
+  { value: "failed", label: "Delivery Failed" },
+];
+
+const LINK_ACCESS_OPTIONS = [
+  { value: "accessed", label: "Accessed" },
+  { value: "not_accessed", label: "Not Accessed" },
+];
+
 export default function GPApplicationTable() {
-  const [searchTerm, setSearchTerm] = useState("");
-  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState(searchTerm);
+  // Search text is applied on submit; the two selects apply immediately.
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [accessFilter, setAccessFilter] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(10);
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [dropdownCoords, setDropdownCoords] = useState<{ top: number; right: number; openUpward: boolean } | null>(null);
   const [activeDropdownApp, setActiveDropdownApp] = useState<any>(null);
@@ -40,15 +56,14 @@ export default function GPApplicationTable() {
   const [applications, setApplications] = useState<any[]>([]);
   const [totalRecords, setTotalRecords] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
+  const [eventRecords, setEventRecords] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
-  const [summary, setSummary] = useState({
-    total: 0,
-    pending: 0,
-    sent: 0,
-    failed: 0,
-  });
+  // The list is scoped to the event chosen in the header selector.
+  const [selectedEventId, setSelectedEventIdState] = useState<string | null>(null);
+  const [eventResolved, setEventResolved] = useState(false);
 
   const [toast, setToast] = useState<{ id: number; message: string; type: "success" | "error" } | null>(null);
 
@@ -72,6 +87,28 @@ export default function GPApplicationTable() {
     setToast({ id: Date.now(), message, type });
   };
 
+  const closeMenu = () => {
+    setOpenDropdown(null);
+    setDropdownCoords(null);
+    setActiveDropdownApp(null);
+  };
+
+  const hasActiveFilters = Boolean(appliedSearch || statusFilter || accessFilter);
+
+  const clearFilters = () => {
+    setSearchInput("");
+    setAppliedSearch("");
+    setStatusFilter("");
+    setAccessFilter("");
+    setCurrentPage(1);
+  };
+
+  const submitSearch = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setAppliedSearch(searchInput.trim());
+    setCurrentPage(1);
+  };
+
   const handleToggleDropdown = (app: any, e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     const appId = app.id || app._id;
@@ -83,7 +120,7 @@ export default function GPApplicationTable() {
     }
     const rect = e.currentTarget.getBoundingClientRect();
     const spaceBelow = window.innerHeight - rect.bottom;
-    const openUpward = spaceBelow < 200;
+    const openUpward = spaceBelow < 280;
 
     setDropdownCoords({
       top: openUpward ? rect.top - 6 : rect.bottom + 6,
@@ -231,48 +268,65 @@ export default function GPApplicationTable() {
     return () => window.removeEventListener("gp-application-created", handleCreated);
   }, []);
 
-  // Debounce only search input
+  // Follow the event selected in the header
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearchTerm(searchTerm);
-    }, 300);
+    setSelectedEventIdState(getSelectedEventId());
+    setEventResolved(true);
+    const handleSelectionChange = (event: Event) => {
+      const eventId = (event as CustomEvent<{ eventId: string }>).detail?.eventId;
+      if (eventId) {
+        setSelectedEventIdState(eventId);
+        setCurrentPage(1);
+      }
+    };
+    window.addEventListener(EVENT_CONTEXT_CHANGE_EVENT, handleSelectionChange);
+    return () => window.removeEventListener(EVENT_CONTEXT_CHANGE_EVENT, handleSelectionChange);
+  }, []);
 
-    return () => clearTimeout(timer);
-  }, [searchTerm]);
-
-  // Fetch immediately on initial mount, pagination change, refresh, or when debounced search updates
   useEffect(() => {
+    if (!eventResolved) return;
+    let isCurrent = true;
+
     const fetchApplications = async () => {
       setLoading(true);
+      setLoadError(false);
       try {
-        let url = `/gp-applications?page=${currentPage}&limit=${itemsPerPage}`;
-        if (debouncedSearchTerm) url += `&search=${encodeURIComponent(debouncedSearchTerm)}`;
+        const params = new URLSearchParams({ page: String(currentPage), limit: String(ITEMS_PER_PAGE) });
+        if (selectedEventId) params.set("eventId", selectedEventId);
+        if (appliedSearch) params.set("search", appliedSearch);
+        if (statusFilter) params.set("status", statusFilter);
+        if (accessFilter) params.set("linkAccess", accessFilter);
 
-        const res = await apiClient(url);
+        const res = await apiClient(`/gp-applications?${params.toString()}`);
         const result = await res.json();
+        if (!isCurrent) return;
 
         if (result.success) {
+          const pages = result.meta?.totalPages || 1;
+          if (currentPage > pages) {
+            setCurrentPage(pages);
+            return;
+          }
           setApplications(result.data || []);
           setTotalRecords(result.meta?.totalRecords || 0);
-          setTotalPages(result.meta?.totalPages || 1);
-
-          const list = result.data || [];
-          setSummary({
-            total: result.meta?.totalRecords || list.length,
-            pending: list.filter((a: any) => a.status === "pending").length,
-            sent: list.filter((a: any) => a.status === "successful" || a.status === "resended").length,
-            failed: list.filter((a: any) => a.status === "failed").length,
-          });
+          setTotalPages(pages);
+          setEventRecords(result.meta?.eventRecords ?? result.meta?.totalRecords ?? 0);
+        } else {
+          setLoadError(true);
         }
       } catch (error) {
         console.error("Failed to fetch applications:", error);
+        if (isCurrent) setLoadError(true);
       } finally {
-        setLoading(false);
+        if (isCurrent) setLoading(false);
       }
     };
 
     fetchApplications();
-  }, [currentPage, itemsPerPage, debouncedSearchTerm, refreshKey]);
+    return () => {
+      isCurrent = false;
+    };
+  }, [eventResolved, selectedEventId, currentPage, appliedSearch, statusFilter, accessFilter, refreshKey]);
 
   // Close actions dropdown on click outside
   useEffect(() => {
@@ -380,213 +434,169 @@ export default function GPApplicationTable() {
         onSuccess={() => setRefreshKey((prev) => prev + 1)}
       />
 
-      {/* Summary KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="flex items-center gap-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-            <FileText className="h-6 w-6" />
-          </div>
-          <div>
-            <p className="text-xs font-medium text-slate-500">Total Applications</p>
-            <h4 className="text-xl font-bold text-slate-900">
-              {summary.total}
-            </h4>
-          </div>
+      {/* Find applications */}
+      <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <h2 className="text-sm font-semibold text-slate-900">Find applications</h2>
+          <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-600">
+            {totalRecords} matching / {eventRecords} event records
+          </span>
         </div>
 
-        <div className="flex items-center gap-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
-            <Clock className="h-6 w-6" />
-          </div>
-          <div>
-            <p className="text-xs font-medium text-slate-500">Pending</p>
-            <h4 className="text-xl font-bold text-slate-900">
-              {summary.pending}
-            </h4>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-            <CheckCircle2 className="h-6 w-6" />
-          </div>
-          <div>
-            <p className="text-xs font-medium text-slate-500">Invitations Sent</p>
-            <h4 className="text-xl font-bold text-slate-900">
-              {summary.sent}
-            </h4>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
-            <XCircle className="h-6 w-6" />
-          </div>
-          <div>
-            <p className="text-xs font-medium text-slate-500">Delivery Failed</p>
-            <h4 className="text-xl font-bold text-slate-900">
-              {summary.failed}
-            </h4>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Table Card */}
-      <div className="flex flex-1 flex-col justify-between rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
-        <div>
-          {/* Table Top Controls */}
-        <div className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2 text-xs text-slate-500">
-              <span>Show</span>
-              <select
-                value={itemsPerPage}
-                onChange={(e) => {
-                  setItemsPerPage(Number(e.target.value));
-                  setCurrentPage(1);
-                }}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
-              >
-                <option value={5}>5</option>
-                <option value={10}>10</option>
-                <option value={25}>25</option>
-                <option value={50}>50</option>
-              </select>
-              <span>entries</span>
-            </div>
-
-            <button
-              onClick={() => setRefreshKey((prev) => prev + 1)}
-              title="Refresh"
-              className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-            </button>
-          </div>
-
-          <div className="w-full sm:w-72">
+        <form onSubmit={submitSearch} className="grid grid-cols-1 items-end gap-4 border-b border-slate-100 p-5 md:grid-cols-12">
+          <div className="md:col-span-5">
             <Input
+              label="Company, applicant, or email"
+              name="search"
               placeholder="Search applications..."
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setCurrentPage(1);
-              }}
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
               leftIcon={<Search className="h-4 w-4" />}
             />
           </div>
-        </div>
+          <div className="md:col-span-3">
+            <Select
+              label="Invitation status"
+              name="status"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+            >
+              <option value="">All</option>
+              {STATUS_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </Select>
+          </div>
+          <div className="md:col-span-2">
+            <Select
+              label="Link access"
+              name="linkAccess"
+              value={accessFilter}
+              onChange={(e) => {
+                setAccessFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+            >
+              <option value="">All</option>
+              {LINK_ACCESS_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </Select>
+          </div>
+          <div className="flex gap-2 md:col-span-2">
+            <Button type="submit" className="flex-1">Search</Button>
+            <Button type="button" variant="outline" onClick={clearFilters} disabled={!hasActiveFilters && !searchInput}>
+              Clear
+            </Button>
+          </div>
+        </form>
 
-        {/* Table Data */}
-        <div className={`relative ${loading && applications.length === 0 ? "min-h-[240px]" : ""}`}>
-          {loading && (
-            <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/70 backdrop-blur-[2px]">
-              <div className="h-8 w-8 animate-spin rounded-full border-3 border-blue-600 border-t-transparent" />
-            </div>
-          )}
-
+        {/* Table */}
+        {loading ? (
+          <div className="space-y-3 px-5 py-8" role="status" aria-label="Loading applications">
+            <div className="h-3 w-full animate-pulse rounded-full bg-slate-100" />
+            <div className="h-3 w-2/3 animate-pulse rounded-full bg-slate-100" />
+            <div className="h-3 w-full animate-pulse rounded-full bg-slate-100" />
+          </div>
+        ) : loadError ? (
+          <div className="flex flex-col items-center px-6 py-14 text-center" role="alert">
+            <CircleAlert className="h-6 w-6 text-slate-300" />
+            <p className="mt-3 text-sm font-semibold text-slate-900">Unable to load this section</p>
+            <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-500">
+              Applications could not be loaded from the server. Please try again.
+            </p>
+          </div>
+        ) : (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-12">#</TableHead>
                 <TableHead>Company</TableHead>
-                <TableHead>Applicant</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Event</TableHead>
-                <TableHead>Invitation Status</TableHead>
-                <TableHead>Link Access Status</TableHead>
-                <TableHead>Copy Link</TableHead>
-                <TableHead>Link Details</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>Primary contact</TableHead>
+                <TableHead>Invitation status</TableHead>
+                <TableHead>Link access</TableHead>
+                <TableHead className="text-right">Action</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {!loading && applications.length === 0 ? (
+              {applications.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={10} className="py-12 text-center text-slate-400">
-                    <div className="flex flex-col items-center justify-center gap-2">
-                      <FileText className="h-8 w-8 text-slate-300" />
-                      <p className="text-sm font-medium text-slate-600">No applications found</p>
-                      <p className="text-xs text-slate-400">Try adjusting your search criteria</p>
+                  <TableCell colSpan={5} className="py-12 text-center">
+                    <div className="flex flex-col items-center justify-center gap-1">
+                      <Target className="h-6 w-6 text-slate-300" />
+                      <p className="mt-2 text-sm font-semibold text-slate-900">No matching applications</p>
+                      <p className="text-xs text-slate-500">Try a different event, search, or filter.</p>
+                      {hasActiveFilters && (
+                        <Button type="button" variant="outline" className="mt-3" onClick={clearFilters}>
+                          Clear filters
+                        </Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
               ) : (
-                applications.map((app, index) => (
-                  <TableRow key={app.id || app._id}>
-                    <TableCell className="text-xs text-slate-400">
-                      {(currentPage - 1) * itemsPerPage + index + 1}
-                    </TableCell>
-                    <TableCell className="font-semibold text-slate-900">
-                      {app.company}
-                    </TableCell>
-                    <TableCell className="text-slate-700">
-                      {app.firstName} {app.lastName}
-                    </TableCell>
-                    <TableCell className="text-slate-500">
-                      {app.email}
-                    </TableCell>
-                    <TableCell className="text-slate-600">
-                      {typeof app.event === "object" ? app.event?.name : app.event || "-"}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={getStatusVariant(app.status)} size="sm">
-                        {formatStatus(app.status)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-col items-start gap-1">
+                applications.map((app) => {
+                  const appId = app.id || app._id;
+                  return (
+                    <TableRow key={appId}>
+                      <TableCell>
+                        <button
+                          type="button"
+                          onClick={() => triggerView(app)}
+                          className="text-left text-sm font-semibold text-[#2d9ab7] hover:underline cursor-pointer"
+                        >
+                          {app.company}
+                        </button>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {typeof app.event === "object" ? app.event?.name : app.event || "-"}
+                        </p>
+                      </TableCell>
+                      <TableCell>
+                        <p className="text-sm text-slate-900">{app.firstName} {app.lastName}</p>
+                        <p className="mt-0.5 text-xs text-slate-500">{app.email}</p>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={getStatusVariant(app.status)} size="sm">
+                          {formatStatus(app.status)}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
                         <Badge variant={app.magic_link_accessed ? "success" : "warning"} size="sm">
                           {app.magic_link_accessed ? "Accessed" : "Not Accessed"}
                         </Badge>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <button
-                        onClick={() => copyMagicLink(app.id || app._id)}
-                        disabled={copyingId === (app.id || app._id)}
-                        title="Copy the magic link that was emailed to the applicant"
-                        className="inline-flex disabled:cursor-wait disabled:opacity-60 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600 cursor-pointer"
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                        {copyingId === (app.id || app._id) ? "Copying..." : "Copy Link"}
-                      </button>
-                    </TableCell>
-                    <TableCell>
-                      <button
-                        onClick={() => triggerLinkDetails(app)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600 cursor-pointer"
-                      >
-                        <Link2 className="h-3.5 w-3.5" />
-                        Link Details
-                      </button>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <button
-                        onClick={(e) => handleToggleDropdown(app, e)}
-                        className="action-menu-button inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors cursor-pointer"
-                        title="Actions"
-                      >
-                        <MoreHorizontal className="h-4 w-4" />
-                      </button>
-                    </TableCell>
-                  </TableRow>
-                ))
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <button
+                          type="button"
+                          onClick={(e) => handleToggleDropdown(app, e)}
+                          aria-haspopup="menu"
+                          aria-expanded={openDropdown === appId}
+                          className="action-menu-button inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer"
+                        >
+                          Open
+                          <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                        </button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
               )}
             </TableBody>
           </Table>
-        </div>
-      </div>
+        )}
 
-      {/* Pagination Footer */}
-      <Pagination
-          currentPage={currentPage}
-          totalPages={totalPages}
-          totalRecords={totalRecords}
-          itemsPerPage={itemsPerPage}
-          onPageChange={setCurrentPage}
-        />
-      </div>
+        {!loadError && totalRecords > ITEMS_PER_PAGE && (
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalRecords={totalRecords}
+            itemsPerPage={ITEMS_PER_PAGE}
+            onPageChange={setCurrentPage}
+          />
+        )}
+      </section>
 
       {/* Portal Dropdown Menu */}
       {openDropdown && dropdownCoords && activeDropdownApp && typeof document !== "undefined" && createPortal(
@@ -597,7 +607,7 @@ export default function GPApplicationTable() {
             bottom: dropdownCoords.openUpward ? window.innerHeight - dropdownCoords.top : undefined,
             right: dropdownCoords.right,
           }}
-          className="portal-action-menu z-50 w-44 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl text-left animate-in fade-in zoom-in-95 duration-100"
+          className="portal-action-menu z-50 w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl text-left animate-in fade-in zoom-in-95 duration-100"
         >
           <button
             onClick={() => triggerView(activeDropdownApp)}
@@ -614,11 +624,30 @@ export default function GPApplicationTable() {
             Edit
           </button>
           <button
+            onClick={() => {
+              const appId = activeDropdownApp.id || activeDropdownApp._id;
+              closeMenu();
+              copyMagicLink(appId);
+            }}
+            disabled={copyingId === (activeDropdownApp.id || activeDropdownApp._id)}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+          >
+            <Copy className="h-3.5 w-3.5 text-slate-400" />
+            Copy link
+          </button>
+          <button
+            onClick={() => triggerLinkDetails(activeDropdownApp)}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
+          >
+            <Link2 className="h-3.5 w-3.5 text-slate-400" />
+            Link details
+          </button>
+          <button
             onClick={() => triggerResendMagicLink(activeDropdownApp.id || activeDropdownApp._id)}
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-blue-600 hover:bg-blue-50 cursor-pointer"
           >
             <Send className="h-3.5 w-3.5" />
-            Resend Link
+            Resend link
           </button>
           <div className="my-1 border-t border-slate-100" />
           <button

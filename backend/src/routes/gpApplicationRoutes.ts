@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   createGpApplication,
+  requestGpAccessLink,
   getGpApplications,
   deleteGpApplication,
   updateGpApplication,
@@ -14,12 +15,15 @@ import {
 } from '../controllers/gpApplicationController.js';
 import { protect, authorize } from '../middleware/authMiddleware.js';
 import { requireGpSession } from '../middleware/gpSessionMiddleware.js';
-import { magicLinkLimiter } from '../middleware/rateLimiter.js';
+import { magicLinkLimiter, gpAccessLinkIpLimiter, gpAccessLinkEmailLimiter } from '../middleware/rateLimiter.js';
 
 const router = express.Router();
 
 // Public routes (GP portal)
 router.post('/view/:token', magicLinkLimiter, getGpApplicationByMagicToken as any);
+
+// GP-01: applicant requests an access link (starts a new application or continues an existing one)
+router.post('/access-link', gpAccessLinkIpLimiter, gpAccessLinkEmailLimiter, requestGpAccessLink as any);
 
 // GP session routes (httpOnly cookie issued after magic link verification)
 router.get('/session', requireGpSession as any, getGpSession as any);

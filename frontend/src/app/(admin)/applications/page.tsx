@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import React from "react";
 import GPApplicationTable from "@/components/gp-applications/GPApplicationTable";
 import CreateGPApplicationModal from "@/components/gp-applications/CreateGPApplicationModal";
-import PageBreadcrumb from "@/components/common/PageBreadcrumb";
 
 export const metadata: Metadata = {
   title: "GP Applications | RAISE Platform",
@@ -12,10 +11,17 @@ export const metadata: Metadata = {
 export default function ApplicationsPage() {
   return (
     <div className="flex flex-1 flex-col space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <PageBreadcrumb pageTitle="Applications" />
+      <section aria-labelledby="applications-title" className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <h1 id="applications-title" className="text-2xl font-bold tracking-tight text-slate-900">
+            All Applications
+          </h1>
+          <p className="text-sm text-slate-500">
+            Search, filter, and access every application in the selected event
+          </p>
+        </div>
         <CreateGPApplicationModal />
-      </div>
+      </section>
 
       <GPApplicationTable />
     </div>

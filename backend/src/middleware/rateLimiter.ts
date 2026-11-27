@@ -51,3 +51,36 @@ export const magicLinkLimiter = rateLimit({
     res.status(options.statusCode).json(options.message);
   },
 });
+
+// Public GP-01 "email my link" endpoint. Each request can send an email, so it is limited per IP...
+export const gpAccessLinkIpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many requests. Please try again in a few minutes.',
+  },
+  handler: (_req: Request, res: Response, _next, options) => {
+    res.status(options.statusCode).json(options.message);
+  },
+});
+
+// ...and per target email address, so one inbox cannot be flooded from many IPs.
+export const gpAccessLinkEmailLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => String(req.body?.email || '').toLowerCase().trim(),
+  skip: (req: Request) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(req.body?.email || '').trim()),
+  validate: { keyGeneratorIpFallback: false } as any,
+  message: {
+    success: false,
+    message: 'Too many requests for this email address. Please try again in a few minutes.',
+  },
+  handler: (_req: Request, res: Response, _next, options) => {
+    res.status(options.statusCode).json(options.message);
+  },
+});

@@ -3,11 +3,12 @@
 import { useState, type FormEvent } from "react";
 import { apiClient } from "@/utils/apiClient";
 import Button from "@/components/ui/Button";
+import ConfirmModal from "@/components/ui/ConfirmModal";
 import Input from "@/components/ui/Input";
 import Select from "@/components/ui/Select";
 import Toast from "@/components/ui/Toast";
 import Pagination, { type PaginationProps } from "@/components/ui/Pagination";
-import { CalendarDays, Check, LoaderCircle, Pencil, Plus, Target, CircleAlert } from "lucide-react";
+import { CalendarDays, Check, LoaderCircle, Pencil, Plus, Target, CircleAlert, Trash2 } from "lucide-react";
 
 export interface EventCycle {
   id: string;
@@ -15,6 +16,7 @@ export interface EventCycle {
   event_year: number;
   application_end_date?: string;
   is_active: boolean;
+  is_selected?: boolean;
   application_count?: number;
 }
 
@@ -22,7 +24,6 @@ interface EventCycleWorkspaceProps {
   events: EventCycle[];
   loading: boolean;
   loadError: boolean;
-  selectedEventId: string;
   yearFilter: string;
   availableYears: number[];
   onYearChange: (year: string) => void;
@@ -41,15 +42,22 @@ const formatDate = (value?: string) => {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? "Not set"
-    : date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+    : date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
 };
 
-export default function EventCycleWorkspace({ events, loading, loadError, selectedEventId, yearFilter, availableYears, onYearChange, pagination, onRefresh }: EventCycleWorkspaceProps) {
+export default function EventCycleWorkspace({ events, loading, loadError, yearFilter, availableYears, onYearChange, pagination, onRefresh }: EventCycleWorkspaceProps) {
   const [form, setForm] = useState(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [selectingIntakeId, setSelectingIntakeId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [eventToDelete, setEventToDelete] = useState<EventCycle | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [toast, setToast] = useState<{ id: number; message: string; type: "success" | "error" } | null>(null);
+
+  const showToast = (message: string, type: "success" | "error") => {
+    setToast((current) => ({ id: (current?.id ?? 0) + 1, message, type }));
+  };
 
   const update = (name: keyof ReturnType<typeof emptyForm>, value: string) => {
     setForm((current) => ({ ...current, [name]: value }));
@@ -72,6 +80,49 @@ export default function EventCycleWorkspace({ events, loading, loadError, select
     setForm(emptyForm());
   };
 
+  const selectForGpIntake = async (event: EventCycle) => {
+    setSelectingIntakeId(event.id);
+    try {
+      const response = await apiClient(`/events/${event.id}/gp-intake`, { method: "PUT" });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.success) {
+        showToast(result?.message || "Could not update the GP intake event.", "error");
+        return;
+      }
+
+      onRefresh();
+      showToast(result.message, "success");
+    } catch {
+      showToast("Could not update the GP intake event.", "error");
+    } finally {
+      setSelectingIntakeId(null);
+    }
+  };
+
+  const deleteEvent = async () => {
+    if (!eventToDelete || isDeleting) return;
+    setIsDeleting(true);
+
+    try {
+      const response = await apiClient(`/events/${eventToDelete.id}`, { method: "DELETE" });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.success) {
+        showToast(result?.message || "Could not delete the event cycle.", "error");
+        return;
+      }
+
+      if (editingId === eventToDelete.id) cancelEdit();
+      onRefresh();
+      window.dispatchEvent(new Event("event-deleted"));
+      showToast(result.message || "Event cycle deleted.", "success");
+    } catch {
+      showToast("Could not delete the event cycle.", "error");
+    } finally {
+      setIsDeleting(false);
+      setEventToDelete(null);
+    }
+  };
+
   const create = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const nextErrors: Record<string, string> = {};
@@ -83,7 +134,7 @@ export default function EventCycleWorkspace({ events, loading, loadError, select
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
       const message = Object.values(nextErrors)[0];
-      setToast({ id: Date.now(), message, type: "error" });
+      showToast(message, "error");
       return;
     }
 
@@ -101,21 +152,21 @@ export default function EventCycleWorkspace({ events, loading, loadError, select
       const result = await response.json();
       if (!result.success) {
         if (response.status === 409) setErrors((current) => ({ ...current, name: result.message }));
-        setToast({ id: Date.now(), message: result.message || "Failed to save event cycle", type: "error" });
+        showToast(result.message || "Failed to save event cycle", "error");
         return;
       }
       setForm(emptyForm());
       setErrors({});
       setEditingId(null);
-      setToast({ id: Date.now(), message: result.message || (isEditing ? "Event cycle updated successfully" : "Event cycle created successfully"), type: "success" });
+      showToast(result.message || (isEditing ? "Event cycle updated successfully" : "Event cycle created successfully"), "success");
       if (isEditing) {
         window.dispatchEvent(new Event("event-updated"));
         onRefresh();
       } else {
         window.dispatchEvent(new Event("event-created"));
       }
-    } catch (error: any) {
-      setToast({ id: Date.now(), message: error?.message || "An error occurred while saving the event cycle", type: "error" });
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "An error occurred while saving the event cycle", "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -124,6 +175,19 @@ export default function EventCycleWorkspace({ events, loading, loadError, select
   return (
     <div className="space-y-4">
       {toast && <Toast key={toast.id} message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+      {eventToDelete && (
+        <ConfirmModal
+          isOpen
+          title="Delete event cycle?"
+          message={`This permanently deletes "${eventToDelete.name}".${eventToDelete.is_selected ? " New GP applications will close until another cycle is selected." : ""}`}
+          confirmText="Delete"
+          isLoading={isDeleting}
+          onConfirm={deleteEvent}
+          onClose={() => {
+            if (!isDeleting) setEventToDelete(null);
+          }}
+        />
+      )}
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
@@ -175,14 +239,12 @@ export default function EventCycleWorkspace({ events, loading, loadError, select
                   </Button>
                 )}
               </div>
-            ) : events.map((event) => {
-              const isSelected = event.id === selectedEventId;
-              return (
+            ) : events.map((event) => (
                 <div key={event.id} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
-                    <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <p className="truncate text-sm font-semibold text-slate-900">{event.name}</p>
-                      {isSelected && (
+                      {event.is_selected && (
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-blue-100 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
                           <Check className="h-3 w-3" /> Selected
                         </span>
@@ -193,6 +255,17 @@ export default function EventCycleWorkspace({ events, loading, loadError, select
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2 self-start sm:self-center">
+                    {event.is_active && event.is_selected === false && (
+                      <button
+                        type="button"
+                        onClick={() => void selectForGpIntake(event)}
+                        disabled={selectingIntakeId !== null}
+                        aria-label={`Use ${event.name} for GP intake`}
+                        className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        {selectingIntakeId === event.id ? "Selecting..." : "Use for GP intake"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => startEdit(event)}
@@ -202,10 +275,19 @@ export default function EventCycleWorkspace({ events, loading, loadError, select
                     >
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setEventToDelete(event)}
+                      disabled={isSubmitting || isDeleting || selectingIntakeId !== null}
+                      aria-label={`Delete ${event.name}`}
+                      title="Delete event"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
-              );
-            })}
+            ))}
           </div>
           {!loadError && pagination.totalRecords > pagination.itemsPerPage && <Pagination {...pagination} />}
         </section>
