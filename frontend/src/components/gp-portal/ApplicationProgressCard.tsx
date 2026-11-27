@@ -1,8 +1,12 @@
 "use client";
 
-import { CheckSquare } from "lucide-react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { ArrowRight, CheckSquare } from "lucide-react";
 
 export default function ApplicationProgressCard() {
+  const params = useParams<{ token?: string }>();
+  const token = params?.token;
   const completedSteps = 3;
   const totalSteps = 5;
   const completion = Math.round((completedSteps / totalSteps) * 100);
@@ -26,7 +30,19 @@ export default function ApplicationProgressCard() {
       >
         <div className="h-full rounded-full bg-blue-700 transition-[width]" style={{ width: `${completion}%` }} />
       </div>
-      <p className="mt-3 text-xs italic text-slate-500">Application received and under review.</p>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs italic text-slate-500">Application received and under review.</p>
+        {token ? (
+          <Link
+            href={`/gp-application/form/${token}`}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 transition hover:text-blue-900"
+          >
+            View application
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        ) : null}
+      </div>
     </section>
   );
 }
+ 

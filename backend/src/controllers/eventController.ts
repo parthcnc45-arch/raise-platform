@@ -3,42 +3,78 @@ import { supabase } from '../config/supabase.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-const formatEventDate = (date: Date | string): string => {
-  try {
-    return new Date(date).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
-  } catch {
-    return String(date);
-  }
+const formatEvent = async (event: any) => {
+  const { count: applicationCount } = await supabase
+    .from('gp_applications')
+    .select('id', { count: 'exact', head: true })
+    .eq('event_id', event.id)
+    .is('deleted_at', null);
+
+  return {
+    id: event.id,
+    _id: event.id,
+    name: event.name,
+    event_year: event.event_year,
+    application_end_date: event.application_end_date,
+    is_active: event.is_active,
+    application_count: applicationCount || 0,
+    created_at: event.created_at,
+    updated_at: event.updated_at,
+  };
 };
+
+// Case-insensitive duplicate name check. LIKE wildcards in the name are escaped so it is an exact match.
+const isEventNameTaken = async (name: string, excludeId?: string): Promise<boolean> => {
+  const escaped = name.trim().replace(/[\\%_]/g, (char) => `\\${char}`);
+  let query = supabase.from('events').select('id').ilike('name', escaped).limit(1);
+  if (excludeId) query = query.neq('id', excludeId);
+  const { data } = await query;
+  return !!data && data.length > 0;
+};
+
+const DUPLICATE_NAME_MESSAGE = 'An event with this name already exists';
 
 export const getEvents = async (req: Request, res: Response) => {
   try {
-    const page = parseInt(req.query.page as string) || 1;
-    const limit = parseInt(req.query.limit as string) || 10;
+    const MAX_LIMIT = 1000;
+    const page = Math.max(1, parseInt(req.query.page as string) || 1);
+    const limit = Math.min(MAX_LIMIT, Math.max(1, parseInt(req.query.limit as string) || 10));
     const search = (req.query.search as string) || '';
+    const eventYear = parseInt(req.query.event_year as string);
 
     const startIndex = (page - 1) * limit;
     const endIndex = startIndex + limit - 1;
 
-    let query = supabase
-      .from('events')
-      .select('*', { count: 'exact' });
+    const applyFilters = <T extends { eq: any; ilike: any }>(builder: T): T => {
+      let filtered = builder;
+      if (req.query.activeOnly === 'true') {
+        filtered = filtered.eq('is_active', true);
+      }
+      if (Number.isInteger(eventYear)) {
+        filtered = filtered.eq('event_year', eventYear);
+      }
+      if (search.trim()) {
+        filtered = filtered.ilike('name', `%${search.trim()}%`);
+      }
+      return filtered;
+    };
 
-    if (req.query.activeOnly === 'true') {
-      query = query.or('status.eq.Active,status.eq.active,is_active.eq.true');
-    }
-
-    if (search.trim()) {
-      query = query.or(`name.ilike.%${search.trim()}%,description.ilike.%${search.trim()}%`);
-    }
-
-    const { data: events, count, error } = await query
+    let { data: events, count, error } = await applyFilters(
+      supabase.from('events').select('*', { count: 'exact' })
+    )
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .range(startIndex, endIndex);
+
+    // A page beyond the last page is not an error: return an empty page with the real total.
+    if (error && (error as any).code === 'PGRST103') {
+      const { count: totalCount, error: countError } = await applyFilters(
+        supabase.from('events').select('id', { count: 'exact', head: true })
+      );
+      events = [];
+      count = totalCount ?? 0;
+      error = countError;
+    }
 
     if (error) {
       console.error('Error fetching events from Supabase:', error);
@@ -48,25 +84,18 @@ export const getEvents = async (req: Request, res: Response) => {
     const totalRecords = count || 0;
     const totalPages = Math.ceil(totalRecords / limit);
 
-    const formattedEvents = (events || []).map((event: any) => ({
-      id: event.id,
-      _id: event.id,
-      name: event.name,
-      slug: event.slug,
-      description: event.description,
-      event_year: event.event_year,
-      status: event.status,
-      start_date: event.start_date,
-      end_date: event.end_date,
-      application_end_date: event.application_end_date,
-      is_active: event.is_active,
-      created_at: event.created_at,
-      updated_at: event.updated_at,
-    }));
+    const formattedEvents = await Promise.all((events || []).map(formatEvent));
+
+    // Distinct event years (newest first) for the year filter.
+    const { data: yearRows } = await supabase.from('events').select('event_year');
+    const availableYears = Array.from(
+      new Set((yearRows || []).map((row: any) => row.event_year).filter((year: any) => year != null))
+    ).sort((a: any, b: any) => b - a);
 
     res.status(200).json({
       success: true,
       data: formattedEvents,
+      availableYears,
       meta: {
         currentPage: page,
         itemsPerPage: limit,
@@ -84,13 +113,9 @@ export const createEvent = async (req: Request, res: Response) => {
   try {
     const {
       name,
-      slug: customSlug,
-      description,
       event_year,
-      start_date,
-      end_date,
       application_end_date,
-      status,
+      is_active,
     } = req.body;
 
     // 1. Validation
@@ -108,45 +133,10 @@ export const createEvent = async (req: Request, res: Response) => {
       });
     }
 
-    if (description !== undefined && typeof description === 'string' && description.length > 50) {
-      return res.status(400).json({
+    if (await isEventNameTaken(name)) {
+      return res.status(409).json({
         success: false,
-        message: 'Description cannot exceed 50 characters',
-      });
-    }
-
-    const normalizedStatus = (status || 'Active').trim();
-    const matchedStatus = (['Active', 'Inactive'] as const).find(
-      (s) => s.toLowerCase() === normalizedStatus.toLowerCase()
-    );
-    if (!matchedStatus) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid status. Allowed values: Active, Inactive',
-      });
-    }
-
-    if (!start_date || !end_date) {
-      return res.status(400).json({
-        success: false,
-        message: 'Both start_date and end_date are required',
-      });
-    }
-
-    const parsedStartDate = new Date(start_date);
-    const parsedEndDate = new Date(end_date);
-
-    if (isNaN(parsedStartDate.getTime()) || isNaN(parsedEndDate.getTime())) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid date format for start_date or end_date',
-      });
-    }
-
-    if (parsedEndDate < parsedStartDate) {
-      return res.status(400).json({
-        success: false,
-        message: 'End date cannot be earlier than start date',
+        message: DUPLICATE_NAME_MESSAGE,
       });
     }
 
@@ -165,32 +155,6 @@ export const createEvent = async (req: Request, res: Response) => {
       });
     }
 
-    // 2. Date Overlap check for Active events
-    if (matchedStatus === 'Active') {
-      const checkEndDate = new Date(parsedEndDate);
-      if (typeof end_date === 'string' && end_date.length === 10) {
-        checkEndDate.setUTCHours(23, 59, 59, 999);
-      }
-
-      const { data: overlappingEvents } = await supabase
-        .from('events')
-        .select('name, start_date, end_date')
-        .eq('status', 'Active')
-        .lte('start_date', checkEndDate.toISOString())
-        .gte('end_date', parsedStartDate.toISOString())
-        .limit(1);
-
-      if (overlappingEvents && overlappingEvents.length > 0) {
-        const overlap = overlappingEvents[0];
-        const startStr = formatEventDate(overlap.start_date);
-        const endStr = formatEventDate(overlap.end_date);
-        return res.status(400).json({
-          success: false,
-          message: `Event dates overlap with an existing active event: "${overlap.name}" (${startStr} to ${endStr})`,
-        });
-      }
-    }
-
     // 3. Event Year
     const parsedYear = Number(event_year);
     if (
@@ -207,52 +171,14 @@ export const createEvent = async (req: Request, res: Response) => {
       });
     }
 
-    // 4. Slug generation
-    let finalSlug: string;
-    if (customSlug && typeof customSlug === 'string' && customSlug.trim()) {
-      finalSlug = customSlug
-        .toLowerCase()
-        .trim()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/(^-|-$)+/g, '');
-    } else {
-      finalSlug = name
-        .toLowerCase()
-        .trim()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/(^-|-$)+/g, '');
-    }
-
-    if (!finalSlug) finalSlug = 'event';
-
-    // Ensure unique slug
-    let uniqueSlug = finalSlug;
-    let counter = 1;
-    while (true) {
-      const { data: existing } = await supabase
-        .from('events')
-        .select('id')
-        .eq('slug', uniqueSlug)
-        .maybeSingle();
-
-      if (!existing) break;
-      uniqueSlug = `${finalSlug}-${counter}`;
-      counter++;
-    }
-
     // 5. Insert event
     const { data: newEvent, error: insertError } = await supabase
       .from('events')
       .insert({
         name: name.trim(),
-        slug: uniqueSlug,
-        description: description ? description.trim() : '',
         event_year: parsedYear,
-        start_date: parsedStartDate.toISOString(),
-        end_date: parsedEndDate.toISOString(),
         application_end_date: parsedAppEndDate.toISOString(),
-        status: matchedStatus,
-        is_active: matchedStatus === 'Active',
+        is_active: is_active === undefined ? true : Boolean(is_active),
       })
       .select('*')
       .single();
@@ -332,13 +258,9 @@ export const updateEvent = async (req: Request, res: Response) => {
     const { id } = req.params;
     const {
       name,
-      slug: customSlug,
-      description,
       event_year,
-      start_date,
-      end_date,
       application_end_date,
-      status,
+      is_active,
     } = req.body;
 
     // 1. Validate UUID
@@ -380,101 +302,17 @@ export const updateEvent = async (req: Request, res: Response) => {
           message: 'Event name must be between 2 and 25 characters',
         });
       }
+      if (await isEventNameTaken(name, id)) {
+        return res.status(409).json({
+          success: false,
+          message: DUPLICATE_NAME_MESSAGE,
+        });
+      }
       updates.name = name.trim();
     }
 
-    if (description !== undefined) {
-      if (typeof description !== 'string') {
-        return res.status(400).json({
-          success: false,
-          message: 'Description must be a string',
-        });
-      }
-      if (description.length > 50) {
-        return res.status(400).json({
-          success: false,
-          message: 'Description cannot exceed 50 characters',
-        });
-      }
-      updates.description = description.trim();
-    }
-
-    let targetStatus = event.status;
-    if (status !== undefined) {
-      const normalizedStatus = String(status).trim();
-      const matched = (['Active', 'Inactive'] as const).find(
-        (s) => s.toLowerCase() === normalizedStatus.toLowerCase()
-      );
-      if (!matched) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid status. Allowed values: Active, Inactive',
-        });
-      }
-      targetStatus = matched;
-      updates.status = matched;
-      updates.is_active = matched === 'Active';
-    }
-
-    let newStartDate = new Date(event.start_date);
-    let newEndDate = new Date(event.end_date);
-
-    if (start_date !== undefined) {
-      const parsedStart = new Date(start_date);
-      if (isNaN(parsedStart.getTime())) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid start_date format',
-        });
-      }
-      newStartDate = parsedStart;
-      updates.start_date = newStartDate.toISOString();
-    }
-
-    if (end_date !== undefined) {
-      const parsedEnd = new Date(end_date);
-      if (isNaN(parsedEnd.getTime())) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid end_date format',
-        });
-      }
-      newEndDate = parsedEnd;
-      updates.end_date = newEndDate.toISOString();
-    }
-
-    if (newEndDate < newStartDate) {
-      return res.status(400).json({
-        success: false,
-        message: 'End date cannot be earlier than start date',
-      });
-    }
-
-    // Overlap check
-    if (targetStatus === 'Active') {
-      const checkEndDate = new Date(newEndDate);
-      if (typeof end_date === 'string' && end_date.length === 10) {
-        checkEndDate.setUTCHours(23, 59, 59, 999);
-      }
-
-      const { data: overlappingEvents } = await supabase
-        .from('events')
-        .select('name, start_date, end_date')
-        .neq('id', id)
-        .eq('status', 'Active')
-        .lte('start_date', checkEndDate.toISOString())
-        .gte('end_date', newStartDate.toISOString())
-        .limit(1);
-
-      if (overlappingEvents && overlappingEvents.length > 0) {
-        const overlap = overlappingEvents[0];
-        const startStr = formatEventDate(overlap.start_date);
-        const endStr = formatEventDate(overlap.end_date);
-        return res.status(400).json({
-          success: false,
-          message: `Event dates overlap with an existing active event: "${overlap.name}" (${startStr} to ${endStr})`,
-        });
-      }
+    if (is_active !== undefined) {
+      updates.is_active = Boolean(is_active);
     }
 
     if (event_year !== undefined) {
@@ -486,39 +324,6 @@ export const updateEvent = async (req: Request, res: Response) => {
         });
       }
       updates.event_year = parsedYear;
-    } else if (start_date !== undefined) {
-      updates.event_year = newStartDate.getFullYear();
-    }
-
-    if (customSlug !== undefined) {
-      const formattedSlug = customSlug
-        .toString()
-        .toLowerCase()
-        .trim()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/(^-|-$)+/g, '');
-
-      if (!formattedSlug) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid slug provided',
-        });
-      }
-
-      const { data: slugExists } = await supabase
-        .from('events')
-        .select('id')
-        .eq('slug', formattedSlug)
-        .neq('id', id)
-        .maybeSingle();
-
-      if (slugExists) {
-        return res.status(400).json({
-          success: false,
-          message: 'An event with this slug already exists',
-        });
-      }
-      updates.slug = formattedSlug;
     }
 
     if (application_end_date !== undefined) {

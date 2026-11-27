@@ -81,14 +81,14 @@ export const createGpApplication = async (req: Request, res: Response) => {
 
     const { data: eventDetails, error: eventError } = await supabase
       .from('events')
-      .select('id, name, status, is_active, application_end_date')
+      .select('id, name, is_active, application_end_date')
       .eq('id', event)
       .maybeSingle();
 
     if (eventError || !eventDetails) {
       return res.status(400).json({ success: false, message: 'Selected event was not found' });
     }
-    if (eventDetails.status?.toLowerCase() !== 'active' && eventDetails.is_active !== true) {
+    if (eventDetails.is_active !== true) {
       return res.status(400).json({ success: false, message: 'Applications can only be created for active events' });
     }
 

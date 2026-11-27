@@ -6,14 +6,27 @@ import Image from "next/image";
 import Logo from "@/components/common/Logo";
 import { usePathname } from "next/navigation";
 import {
-  LayoutDashboard,
-  Users,
-  Calendar,
-  FileText,
+  Activity,
+  ArrowRightLeft,
+  BadgeCheck,
+  CalendarDays,
   ChevronLeft,
   ChevronDown,
+  FileBarChart,
+  FilePenLine,
+  FileSearch,
+  FileText,
+  FolderOpen,
+  History,
+  Layers,
+  LayoutDashboard,
+  LifeBuoy,
+  Send,
   Shield,
   ShieldCheck,
+  UserCheck,
+  Users,
+  type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/utils";
 
@@ -44,23 +57,89 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   }, [isAdminActive]);
 
-  const navItems = [
+  const menuGroups = [
     {
-      name: "Dashboard",
-      href: "/",
-      icon: LayoutDashboard,
+      title: "Overview",
+      items: [{ id: "AD-01", name: "Admin Dashboard", href: "/", icon: LayoutDashboard }],
     },
     {
-      name: "Applications",
-      href: "/applications",
-      icon: FileText,
+      title: "Applications",
+      items: [
+        { id: "AD-02", name: "All Applications", href: "/applications", icon: FileText },
+        { id: "AD-03", name: "Application Details", icon: FileSearch },
+        { id: "AD-04", name: "Edit Application", icon: FilePenLine },
+        { id: "AD-05", name: "Qualification Management", icon: BadgeCheck },
+        { id: "AD-06", name: "Bulk Operations", icon: Layers },
+        { id: "AD-07", name: "Ownership Transfer", icon: ArrowRightLeft },
+      ],
     },
     {
-      name: "Events",
-      href: "/events",
-      icon: Calendar,
+      title: "Committee",
+      items: [{ id: "AD-08", name: "LPSC Assignments", icon: UserCheck }],
+    },
+    {
+      title: "LP Portal",
+      items: [{ id: "AD-09", name: "LP Publishing", icon: Send }],
+    },
+    {
+      title: "Reporting",
+      items: [
+        { id: "AD-10", name: "Reports & Exports", icon: FileBarChart },
+        { id: "AD-11", name: "LP Activity Reports", icon: Activity },
+      ],
+    },
+    {
+      title: "Administration",
+      items: [
+        { id: "AD-12", name: "Event Management", href: "/events", icon: CalendarDays },
+        { id: "AD-13", name: "Application Assets", icon: FolderOpen },
+        { id: "AD-14", name: "Application Support", icon: LifeBuoy },
+        { id: "AD-15", name: "Audit History", icon: History },
+      ],
     },
   ];
+
+  const renderMenuItem = (item: { id: string; name: string; href?: string; icon?: LucideIcon }) => {
+    const Icon = item.icon;
+    const active = item.href === "/" ? pathname === "/" : item.href ? pathname.startsWith(item.href) : false;
+    const className = cn(
+      "group flex min-h-9 items-center rounded-lg px-2.5 py-1.5 text-[13px] font-bold transition-colors",
+      isOpen ? "gap-3" : "justify-center",
+      active
+        ? "bg-blue-600 text-white shadow-sm"
+        : item.href
+        ? "text-black hover:bg-slate-100"
+        : "cursor-default text-black"
+    );
+    const content = (
+      <>
+        {Icon && (
+          <Icon
+            aria-hidden="true"
+            className={cn(
+              "h-[18px] w-[18px] shrink-0 transition-colors",
+              active ? "text-white" : item.href ? "text-slate-500 group-hover:text-slate-800" : "text-slate-400"
+            )}
+          />
+        )}
+        <span className={isOpen ? "min-w-0 leading-tight" : "sr-only"}>{item.name}</span>
+      </>
+    );
+
+    if (item.href) {
+      return (
+        <Link key={item.id} href={item.href} onClick={() => setIsMobileOpen(false)} className={className} title={!isOpen ? item.name : undefined}>
+          {content}
+        </Link>
+      );
+    }
+
+    return (
+      <div key={item.id} aria-disabled="true" className={className} title={isOpen ? "Page not available yet" : `${item.name} (not available yet)`}>
+        {content}
+      </div>
+    );
+  };
 
   const sidebarContent = (
     <div className="relative flex h-full flex-col bg-white text-slate-700 border-r border-slate-200/90 shadow-[1px_0_10px_rgba(0,0,0,0.02)]">
@@ -80,10 +159,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </button>
 
       {/* Top Header / Logo */}
-      <div>
+      <div className="flex min-h-0 flex-1 flex-col">
         <div
           className={cn(
-            "flex h-16 items-center border-b border-slate-100 transition-all",
+            "flex h-16 shrink-0 items-center border-b border-slate-100 transition-all",
             isOpen ? "justify-start px-5" : "justify-center px-2"
           )}
         >
@@ -103,40 +182,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </Link>
         </div>
 
-        {/* Navigation items */}
-        <div className="px-3 py-4">
-          <nav className="space-y-1.5">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive =
-                item.href === "/"
-                  ? pathname === "/"
-                  : pathname.startsWith(item.href);
-
-              return (
-                <Link
-                  key={item.name}
-                  href={item.href}
-                  onClick={() => setIsMobileOpen(false)}
-                  className={cn(
-                    "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all",
-                    isActive
-                      ? "bg-blue-600 text-white font-semibold shadow-md shadow-blue-600/25"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
-                    !isOpen && "justify-center px-2"
-                  )}
-                  title={!isOpen ? item.name : undefined}
-                >
-                  <Icon
-                    className={cn(
-                      "h-5 w-5 shrink-0 transition-colors",
-                      isActive ? "text-white" : "text-slate-400 group-hover:text-slate-700"
-                    )}
-                  />
-                  {isOpen && <span>{item.name}</span>}
-                </Link>
-              );
-            })}
+        {/* Wireframe menu inventory */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
+          <nav className="space-y-4">
+            {menuGroups.map((group, index) => (
+              <section
+                key={group.title}
+                aria-label={group.title}
+                className={cn(!isOpen && index > 0 && "border-t border-slate-100 pt-4")}
+              >
+                {isOpen && (
+                  <h2 className="mb-1 px-2.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                    {group.title}
+                  </h2>
+                )}
+                <div className="space-y-0.5">
+                  {group.items.map((item) => renderMenuItem(item))}
+                </div>
+              </section>
+            ))}
 
             {/* Administration Parent Menu */}
             <div>
@@ -151,14 +215,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }
                 }}
                 className={cn(
-                  "group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all cursor-pointer",
+                  "group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-bold transition-all cursor-pointer",
                   !isOpen && isAdminActive
-                    ? "bg-blue-600 text-white font-semibold shadow-md shadow-blue-600/25"
+                    ? "bg-blue-600 text-white shadow-md shadow-blue-600/25"
                     : isAdminActive && !isAdminExpanded
-                    ? "bg-blue-50 text-blue-600 font-semibold"
+                    ? "bg-blue-50 text-blue-600"
                     : isAdminActive
-                    ? "text-slate-800 font-medium hover:bg-slate-100"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+                    ? "text-black hover:bg-slate-100"
+                    : "text-black hover:bg-slate-100",
                   !isOpen && "justify-center px-2"
                 )}
                 title={!isOpen ? "Administration" : undefined}
@@ -187,17 +251,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 )}
               </button>
 
-              {/* Submenu (Users & Roles) */}
+              {/* Existing user and role management destinations */}
               {isOpen && isAdminExpanded && (
                 <div className="mt-1 space-y-1 pl-4">
                   <Link
                     href="/users"
                     onClick={() => setIsMobileOpen(false)}
                     className={cn(
-                      "group flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-all",
+                      "group flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-bold transition-all",
                       isUsersActive
-                        ? "bg-blue-600 text-white font-semibold shadow-md shadow-blue-600/25"
-                        : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                        ? "bg-blue-600 text-white shadow-md shadow-blue-600/25"
+                        : "text-black hover:bg-slate-100"
                     )}
                     title="Users"
                   >
@@ -214,10 +278,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     href="/roles"
                     onClick={() => setIsMobileOpen(false)}
                     className={cn(
-                      "group flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-all",
+                      "group flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] font-bold transition-all",
                       isRolesActive
-                        ? "bg-blue-600 text-white font-semibold shadow-md shadow-blue-600/25"
-                        : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                        ? "bg-blue-600 text-white shadow-md shadow-blue-600/25"
+                        : "text-black hover:bg-slate-100"
                     )}
                     title="Roles"
                   >
