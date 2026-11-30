@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, type FormEvent, useEffect } from "react";
+import { useState, type FormEvent, useEffect, useRef } from "react";
 import { Check } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import CompanyFocusStep from "./CompanyFocusStep";
 import DeckTrackRecordStep, { emptyFund } from "./DeckTrackRecordStep";
 import PortfolioHighlightsStep, { emptyPortfolioCompany } from "./PortfolioHighlightsStep";
 import FinalSubmissionStep from "./FinalSubmissionStep";
 import ProfilePreviewStep from "./ProfilePreviewStep";
-import WizardStepper from "./WizardStepper";
 import { toList } from "./formUi";
 import type { FinalSubmissionData, PortfolioCompany, TrackRecordData } from "./types";
 
@@ -26,7 +26,13 @@ export default function GPApplicationWizard({
   email,
   onGoDashboard,
 }: GPApplicationWizardProps) {
-  const [currentStep, setCurrentStep] = useState(0);
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  // The current page lives in the URL (?step=1..5) so the sidebar submenu can drive it.
+  const stepParam = Number(searchParams.get("step"));
+  const currentStep = Number.isInteger(stepParam) && stepParam >= 1 && stepParam <= 5 ? stepParam - 1 : 0;
+  const goToStep = (step: number) => router.push(`${pathname}?step=${step + 1}`, { scroll: false });
 
   const [values, setValues] = useState<Record<string, string>>({
     firmName: company || "",
@@ -80,6 +86,35 @@ export default function GPApplicationWizard({
   const [previewing, setPreviewing] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
   const [errorScrollTick, setErrorScrollTick] = useState(0);
+
+  // Errors found while redirecting from a page that was opened too early (see the guard below)
+  const guardErrors = useRef<{ step: number; errors: Record<string, string> } | null>(null);
+
+  // Clear validation messages whenever the page changes (Back, Next, or the sidebar submenu)
+  useEffect(() => {
+    if (guardErrors.current?.step === currentStep) {
+      setErrors(guardErrors.current.errors);
+      guardErrors.current = null;
+      setErrorScrollTick((tick) => tick + 1);
+    } else {
+      setErrors({});
+    }
+  }, [currentStep]);
+
+  // A page can be opened from the sidebar menu or the address bar, so make sure every earlier page is complete.
+  // If one is not, go back to the first incomplete page and show its errors.
+  useEffect(() => {
+    for (let step = 0; step < currentStep; step += 1) {
+      const stepErrors = collectErrors(step);
+      if (Object.keys(stepErrors).length > 0) {
+        guardErrors.current = { step, errors: stepErrors };
+        // replace (not push) so the Back button does not return to the page that was opened too early
+        router.replace(`${pathname}?step=${step + 1}`, { scroll: false });
+        return;
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentStep]);
 
   // After a failed validation, scroll the first error message into view
   useEffect(() => {
@@ -168,9 +203,10 @@ export default function GPApplicationWizard({
     updateValue("partnerEthnicities", next.join(","));
   };
 
-  const validateStep = () => {
+  // Returns the validation errors of a single page without touching the UI state.
+  const collectErrors = (step: number) => {
     const nextErrors: Record<string, string> = {};
-    if (currentStep === 0) {
+    if (step === 0) {
       if (!values.firstName?.trim()) nextErrors.firstName = "First Name is required.";
       if (!values.lastName?.trim()) nextErrors.lastName = "Last Name is required.";
       if (!values.contactEmail?.trim()) nextErrors.contactEmail = "Email is required.";
@@ -200,7 +236,7 @@ export default function GPApplicationWizard({
       }
     }
 
-    if (currentStep === 1) {
+    if (step === 1) {
       if (!values.investmentThesis) nextErrors.investmentThesis = "Selecting a thesis is required.";
       if (!values.hasGeoFocus) nextErrors.hasGeoFocus = "Specifying geographic focus is required.";
       if (!values.firstInvestmentYear) nextErrors.firstInvestmentYear = "First investment year is required.";
@@ -225,12 +261,12 @@ export default function GPApplicationWizard({
       }
     }
 
-    if (currentStep === 2) {
+    if (step === 2) {
       if (!trackRecord.deckFileName) nextErrors.deck = "All applications must contain a fundraising or marketing deck.";
       if (!trackRecord.numberOfFunds) nextErrors.numberOfFunds = "Your track record content selection is required.";
     }
 
-    if (currentStep === 4) {
+    if (step === 4) {
       if (!finalSubmission.publishOption) {
         nextErrors.publishOption = "Emerging Manager Database choice is required.";
       }
@@ -239,6 +275,11 @@ export default function GPApplicationWizard({
         if (!finalSubmission.shareDeck) nextErrors.shareDeck = "Deck share settings required.";
       }
     }
+    return nextErrors;
+  };
+
+  const validateStep = () => {
+    const nextErrors = collectErrors(currentStep);
     setErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   };
@@ -258,14 +299,13 @@ export default function GPApplicationWizard({
         setSubmitted(true);
       }
     } else {
-      setCurrentStep((s) => s + 1);
+      goToStep(currentStep + 1);
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
 
   const handleBack = () => {
-    setCurrentStep((s) => Math.max(0, s - 1));
-    setErrors({});
+    goToStep(Math.max(0, currentStep - 1));
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -321,11 +361,6 @@ export default function GPApplicationWizard({
       style={{ zoom: 1.2 }}
       className="mx-auto w-full max-w-[853px] px-4 py-6 sm:px-6 md:py-8 font-sans text-[#333333]"
     >
-      {/* Progress */}
-      <div className="mb-6 rounded-xl border border-slate-200 bg-white px-4 py-4 shadow-sm sm:px-8">
-        <WizardStepper currentStep={currentStep} />
-      </div>
-
       {/* Top Page Indicator */}
       <div className="flex items-center justify-between mb-3 min-h-[24px]">
         {saveMessage ? (

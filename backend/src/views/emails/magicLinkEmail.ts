@@ -7,11 +7,15 @@ export const getMagicLinkEmailTemplate = (
   const nameDisplay = firstName?.trim() || 'Not found';
   const currentEventName = eventName?.trim() || 'Not found';
   const currentDeadline = deadline;
+  const expiry = /\/v1\.(\d{13})\.[0-9a-f]{64}$/.exec(magic_link);
+  const linkValidity = expiry
+    ? `This sign-in link expires on ${new Date(Number(expiry[1])).toUTCString()}. You can request a new link from the GP portal after that.`
+    : 'If this sign-in link expires, request a new link from the GP portal.';
   const subject = `Your ${currentEventName} GP Application Link`;
 
   const text = `${nameDisplay},
 
-Your ${currentEventName} GP Application has been created. The personalized link below will allow you to return to this application at any time. Use the link to:
+Your ${currentEventName} GP Application has been created. ${linkValidity} Use the link to:
 
 • Access and complete your application.
 • Return and complete a partially completed application at a later time.
@@ -51,7 +55,7 @@ Nothing in this email constitutes tax, legal, insurance, or investment advice, n
   
   <!-- Preview text (hidden) -->
   <div style="display:none; max-height:0; overflow:hidden; opacity:0;">
-    Your application is saved. Use your personal link to continue anytime before ${currentDeadline}.
+    Your application is saved. ${linkValidity}
   </div>
   
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f4f5f7;">
@@ -76,7 +80,7 @@ Nothing in this email constitutes tax, legal, insurance, or investment advice, n
                </p>
  
                <p style="margin:0 0 20px; font-size:16px; line-height:26px; color:#2d3748; font-family: 'Segoe UI', system-ui, sans-serif;">
-                 Your <strong>${currentEventName} GP Application</strong> has been created. The personalized link below will allow you to return to this application at any time. Use the link to:
+                 Your <strong>${currentEventName} GP Application</strong> has been created. ${linkValidity} Use the link to:
                </p>
  
                <ul style="margin:0 0 24px; padding-left:24px; font-size:16px; line-height:28px; color:#2d3748; font-family: 'Segoe UI', system-ui, sans-serif;">

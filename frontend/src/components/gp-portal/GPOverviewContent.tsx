@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, CalendarDays, Clock3, FileCheck2, LogOut, Mail, ShieldCheck, UserRound } from "lucide-react";
+import { Building2, LogOut, Mail, ShieldCheck, UserRound } from "lucide-react";
 import type { GPApplication } from "./types";
 import ApplicationProgressCard from "./ApplicationProgressCard";
 
@@ -14,30 +14,37 @@ export default function GPOverviewContent({ application, email, onSignOut }: GPO
   const firstName = application?.firstName || application?.first_name || "GP Partner";
   const lastName = application?.lastName || application?.last_name || "";
   const fullName = [firstName, lastName].filter(Boolean).join(" ");
+  const greetingName = application?.viewerRole === "collaborator" ? (email.split("@")[0] || firstName) : firstName;
   const eventRelation = Array.isArray(application?.events) ? application.events[0] : application?.events;
   const eventValue = application?.event;
   const event = application?.event_name || application?.eventName || eventRelation?.name || (Array.isArray(eventValue) ? eventValue[0]?.name : typeof eventValue === "object" ? eventValue?.name : eventValue && !/^[0-9a-f-]{32,}$/i.test(eventValue) ? eventValue : null);
-  const submittedAt = application?.created_at || application?.createdAt;
-  const submittedDate = submittedAt ? new Date(submittedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : null;
 
   return (
     <>
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-slate-500">RAISE Partner Workspace <span className="mx-1.5 text-slate-300">/</span> Overview</p>
-          <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Welcome, {firstName}</h1>
-          <p className="mt-1 text-sm text-slate-500">Here’s a summary of your GP application.</p>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Application Overview</h1>
+          <p className="mt-1 text-sm text-slate-500">Your firm application for the selected RAISE event.</p>
         </div>
         <button onClick={onSignOut} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-600 shadow-sm transition hover:border-slate-300 hover:text-slate-900 lg:hidden"><LogOut className="h-4 w-4" /> Sign out</button>
         <div className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-600 shadow-sm sm:inline-flex"><ShieldCheck className="h-4 w-4 text-emerald-600" /> Secure session</div>
       </header>
 
-      <ApplicationProgressCard />
+      <ApplicationProgressCard firstName={greetingName} eventName={event} />
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm"><div className="flex items-center justify-between"><span className="text-xs font-medium text-slate-500">Application status</span><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600"><Clock3 className="h-5 w-5" /></span></div><p className="mt-4 text-lg font-bold text-slate-900">Under Evaluation</p><p className="mt-1 text-xs text-slate-500">We’ll email you when there’s an update.</p></div>
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm"><div className="flex items-center justify-between"><span className="text-xs font-medium text-slate-500">Event</span><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600"><CalendarDays className="h-5 w-5" /></span></div><p className="mt-4 truncate text-lg font-bold text-slate-900">{event || "Event name unavailable"}</p><p className="mt-1 text-xs text-slate-500">Your GP application event</p></div>
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm sm:col-span-2 xl:col-span-1"><div className="flex items-center justify-between"><span className="text-xs font-medium text-slate-500">Submitted</span><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600"><FileCheck2 className="h-5 w-5" /></span></div><p className="mt-4 text-lg font-bold text-slate-900">{submittedDate || "Application received"}</p><p className="mt-1 text-xs text-slate-500">Your application is in our system.</p></div>
+      <section className="grid gap-3.5 sm:grid-cols-3">
+        {[
+          { label: "Application status", value: "Under Evaluation", note: "We’ll email you when there’s an update." },
+          { label: "Event", value: event || "Event name unavailable", note: "Your GP application event" },
+          { label: "Profile visibility", value: "Not published", note: "RAISE controls publishing" },
+        ].map(({ label, value, note }) => (
+          <div key={label} className="min-w-0 rounded-[13px] border border-slate-200 bg-white px-[18px] py-4 shadow-sm">
+            <p className="text-[10px] font-medium text-slate-500">{label}</p>
+            <p className="mt-2 truncate text-sm font-bold text-slate-900">{value}</p>
+            <p className="mt-1 text-[10px] leading-4 text-slate-400">{note}</p>
+          </div>
+        ))}
       </section>
 
       <section className="grid gap-6">

@@ -9,6 +9,25 @@ type EmailRequest = {
 const EMAIL_REQUEST_KEY = "raise_gp_email_request";
 export const CHECK_EMAIL_PATH = "/gp-portal/check-email";
 
+// The access-link endpoint returns these statuses for both initial sends and resends.
+export function getDeliveryFailure(status: number, message?: string) {
+  if (status === 429) {
+    return {
+      kind: "warning" as const,
+      title: "Too many link requests",
+      message: message || "Please try again later.",
+    };
+  }
+  if (status === 502) {
+    return {
+      kind: "error" as const,
+      title: "Email service unavailable",
+      message: "We could not send your application link. Please try again later.",
+    };
+  }
+  return null;
+}
+
 export function rememberEmailRequest(request: EmailRequest) {
   try {
     window.sessionStorage.setItem(EMAIL_REQUEST_KEY, JSON.stringify(request));

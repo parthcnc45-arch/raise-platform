@@ -9,6 +9,8 @@ const SESSION_TTL_HOURS = Number(process.env.GP_SESSION_TTL_HOURS) > 0 ? Number(
 
 export interface GpSessionRequest extends Request {
   gpApplication?: any;
+  // Set when the session belongs to a firm user (collaborator) instead of the application owner.
+  gpMember?: any;
 }
 
 const getSecret = (): string => {
@@ -50,9 +52,16 @@ const parseCookies = (header: string | undefined): Record<string, string> => {
 };
 
 // `th` binds the session to the current token hash, so rotating the magic link (resend) ends old sessions.
-export const issueGpSession = (res: Response, application: { id: string; magic_token_hash: string }) => {
+// For a firm user, `mid` is the member id and `th` is the member's own token hash.
+export const issueGpSession = (
+  res: Response,
+  application: { id: string; magic_token_hash: string },
+  member?: { id: string; magic_token_hash: string }
+) => {
   const sessionToken = jwt.sign(
-    { sub: application.id, th: application.magic_token_hash.slice(0, 16) },
+    member
+      ? { sub: application.id, mid: member.id, th: member.magic_token_hash.slice(0, 16) }
+      : { sub: application.id, th: application.magic_token_hash.slice(0, 16) },
     getSecret(),
     { audience: GP_SESSION_AUDIENCE, expiresIn: `${SESSION_TTL_HOURS}h` }
   );
@@ -83,18 +92,29 @@ export const requireGpSession = async (req: GpSessionRequest, res: Response, nex
       .is('deleted_at', null)
       .maybeSingle();
 
-    if (
-      error ||
-      !application ||
-      !application.magic_token_hash ||
-      application.magic_token_hash.slice(0, 16) !== decoded.th
-    ) {
+    let member: any = null;
+    if (decoded.mid) {
+      // Firm user session: the member must still be active and the token hash must match.
+      const { data } = await supabase
+        .from('gp_firm_members')
+        .select('*')
+        .eq('id', decoded.mid)
+        .eq('application_id', decoded.sub)
+        .is('removed_at', null)
+        .maybeSingle();
+      member = data;
+    }
+
+    const activeHash: string | null | undefined = decoded.mid ? member?.magic_token_hash : application?.magic_token_hash;
+
+    if (error || !application || !activeHash || activeHash.slice(0, 16) !== decoded.th) {
       clearGpSession(res);
       res.status(401).json({ success: false, message: 'Session is no longer valid.' });
       return;
     }
 
     req.gpApplication = application;
+    req.gpMember = member;
     next();
   } catch {
     clearGpSession(res);

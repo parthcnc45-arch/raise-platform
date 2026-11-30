@@ -28,7 +28,7 @@ export default function GPPortalSidebar({ fullName, company, token, activePage, 
         </div>
       </div>
       <nav className="flex gap-2 px-4 pb-4 lg:flex-col lg:px-3">
-        <Link href={`/gp-application/details/${token}`} className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm ${activePage === "overview" ? "bg-white/10 font-semibold text-white" : "text-blue-100/80 hover:bg-white/5"}`}><LayoutDashboard className="h-4 w-4" /><span>Overview</span></Link>
+        <Link href={`/gp-application/overview/${token}`} className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm ${activePage === "overview" ? "bg-white/10 font-semibold text-white" : "text-blue-100/80 hover:bg-white/5"}`}><LayoutDashboard className="h-4 w-4" /><span>Overview</span></Link>
         <Link href={`/gp-application/form/${token}`} className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm ${activePage === "application" ? "bg-white/10 font-semibold text-white" : "text-blue-100/80 hover:bg-white/5"}`}><FileCheck2 className="h-4 w-4" /><span>My Application</span></Link>
       </nav>
       <div className="mt-auto hidden p-4 lg:block">

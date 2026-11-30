@@ -6,13 +6,13 @@ import { Check, Mail, RotateCw } from "lucide-react";
 import { cn } from "@/utils";
 import { apiClient } from "@/utils/apiClient";
 import GPEntryHeader from "./GPEntryHeader";
-import { CHECK_EMAIL_PATH, rememberEmailRequest, type ApplicationEntryMode } from "./emailRequest";
+import { CHECK_EMAIL_PATH, getDeliveryFailure, rememberEmailRequest, type ApplicationEntryMode } from "./emailRequest";
 
 // The event is shown as branding only; the GP never chooses it.
 const EVENT_NAME = "Global Summit";
 
 type FieldKey = "firstName" | "lastName" | "firmName" | "email";
-type NoticeKind = "info" | "success" | "error";
+type NoticeKind = "info" | "success" | "warning" | "error";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -39,6 +39,7 @@ const MODE_COPY = {
 } as const;
 
 const NOTICE_STYLES: Record<NoticeKind, string> = {
+  warning: "border-[#ead7ab] bg-[#fff9eb] text-[#77521b]",
   info: "border-[#bfd6db] bg-[#f2f9fa] text-[#315d6d]",
   success: "border-[#bee0c9] bg-[#edf9f1] text-[#145a32]",
   error: "border-[#f4c6c2] bg-[#fff4f3] text-[#9b2e27]",
@@ -187,8 +188,11 @@ export default function GPApplicationEntry({ initialMode }: { initialMode: Appli
         }),
       });
       const result = await response.json().catch(() => null);
+      const deliveryFailure = getDeliveryFailure(response.status, result?.message);
 
-      if (response.status === 409 && result?.code === "APPLICATION_ALREADY_EXISTS") {
+      if (deliveryFailure) {
+        setNotice(deliveryFailure);
+      } else if (response.status === 409 && result?.code === "APPLICATION_ALREADY_EXISTS") {
         setNotice({
           kind: "info",
           title: "An application already exists for this email address",
@@ -224,12 +228,7 @@ export default function GPApplicationEntry({ initialMode }: { initialMode: Appli
       } else {
         setNotice({
           kind: "error",
-          title:
-            response.status === 429
-              ? "Too many requests"
-              : response.status === 409
-                ? "Applications are not open"
-                : EMAIL_REQUEST_ERROR.title,
+          title: response.status === 409 ? "Applications are not open" : EMAIL_REQUEST_ERROR.title,
           message: result?.message || "Something went wrong. Please try again.",
         });
       }
@@ -258,22 +257,27 @@ export default function GPApplicationEntry({ initialMode }: { initialMode: Appli
           {/* Intro side */}
           <div className="relative flex flex-col justify-between overflow-hidden bg-[#eaf4f5] px-[25px] py-7 after:pointer-events-none after:absolute after:-bottom-[217px] after:-right-[220px] after:h-[380px] after:w-[380px] after:rounded-full after:border after:border-[rgba(45,154,183,0.15)] after:shadow-[0_0_0_36px_rgba(255,255,255,0.16),0_0_0_78px_rgba(255,255,255,0.1)] after:content-[''] min-[681px]:px-[26px] min-[681px]:py-[39px] min-[901px]:pb-[45px] min-[901px]:pl-12 min-[901px]:pr-[47px] min-[901px]:pt-[51px]">
             <div className="relative z-[1]">
-              <div className="text-[11px] font-bold uppercase tracking-[1.55px] text-[#258399]">RAISE {EVENT_NAME}</div>
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#cfe3e8] bg-white/70 px-3 py-1 text-[10px] font-bold uppercase tracking-[1.4px] text-[#258399]">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-[#2d9ab7]" />
+                RAISE {EVENT_NAME}
+              </div>
               <h1 className="my-3 max-w-none text-[26px] font-[650] leading-[1.18] tracking-[-1.35px] min-[681px]:my-[19px] min-[681px]:max-w-[375px] min-[681px]:text-[30px] min-[901px]:text-[35px]">
                 Apply once.
                 <br />
-                Build connections
-                <br />
-                that matter.
+                <span className="text-[#2d9ab7]">
+                  Build connections
+                  <br />
+                  that matter.
+                </span>
               </h1>
               <p className="max-w-none text-sm text-[#516e79] min-[681px]:max-w-[345px]">
                 Begin your fund application or continue where you left off. Your information stays linked to your firm.
               </p>
             </div>
-            <div className="relative z-[1] mt-[49px] hidden gap-[15px] min-[681px]:grid min-[901px]:gap-[19px]">
+            <div className="relative z-[1] mt-[49px] hidden gap-3 min-[681px]:grid">
               {BENEFITS.map(({ icon: Icon, title, text }) => (
-                <div key={title} className="flex items-start gap-[13px]">
-                  <div className="flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[10px] border border-[#d4e8ec] bg-white text-[#258399]">
+                <div key={title} className="flex items-start gap-[13px] rounded-[10px] border border-[#d4e8ec] bg-white px-[14px] py-3 shadow-[0_2px_8px_rgba(19,55,70,0.04)]">
+                  <div className="flex h-[34px] w-[34px] flex-none items-center justify-center rounded-[8px] bg-[#eaf4f5] text-[#258399]">
                     <Icon className="h-4 w-4" aria-hidden="true" />
                   </div>
                   <div>

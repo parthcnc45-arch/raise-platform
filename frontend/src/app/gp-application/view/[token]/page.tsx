@@ -6,5 +6,5 @@ export default async function LegacyMagicLinkPage({
   params: Promise<{ token: string }>;
 }) {
   const { token } = await params;
-  redirect(`/gp-application/details/${encodeURIComponent(token)}`);
+  redirect(`/gp-portal/access/${encodeURIComponent(token)}`);
 }

@@ -40,12 +40,27 @@ export const authLimiter = rateLimit({
 // Complements the per-application lockout stored in the database.
 export const magicLinkLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes window
-  limit: 20, // Max 20 verification attempts per 15 minutes per IP
+  limit: 100, // Max 100 verification attempts per 15 minutes per IP
   standardHeaders: true,
   legacyHeaders: false,
   message: {
     success: false,
     message: 'Too many verification attempts. Please try again later.',
+  },
+  handler: (_req: Request, res: Response, _next, options) => {
+    res.status(options.statusCode).json(options.message);
+  },
+});
+
+// Firm user writes (add / resend / remove) can send emails, so they are limited per IP.
+export const gpFirmUserLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many firm user requests. Please try again in a few minutes.',
   },
   handler: (_req: Request, res: Response, _next, options) => {
     res.status(options.statusCode).json(options.message);

@@ -1,4 +1,5 @@
 export type GPApplication = {
+  id?: string;
   firstName?: string;
   lastName?: string;
   first_name?: string;
@@ -12,12 +13,9 @@ export type GPApplication = {
   events?: { name?: string } | Array<{ name?: string }>;
   created_at?: string;
   createdAt?: string;
-};
-
-export type FirmUser = {
-  name: string;
-  email: string;
-  role: string;
+  // Who is signed in: the application owner or a firm user (collaborator).
+  viewerRole?: "owner" | "collaborator";
+  viewerEmail?: string;
 };
 
 export type TrackRecordFund = {

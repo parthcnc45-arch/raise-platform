@@ -7,15 +7,19 @@ import {
   generateMagicToken,
   hashMagicToken,
   isValidMagicTokenFormat,
+  isMagicLinkExpired,
+  canResendMagicLink,
+  magicLinkRemainingMs,
   buildMagicLink,
   safeEqual,
 } from '../services/magicLinkService.js';
+import { emailMemberLink } from './gpFirmUserController.js';
 import { issueGpSession, clearGpSession, GpSessionRequest } from '../middleware/gpSessionMiddleware.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 // Only whitelisted fields are ever returned to clients (never token hashes, internal flags or access logs).
-const toPublicApplication = (app: any) => {
+const toPublicApplication = (app: any, member?: { email: string } | null) => {
   const eventRelation = Array.isArray(app.events) ? app.events[0] : app.events;
   return {
     id: app.id,
@@ -32,12 +36,20 @@ const toPublicApplication = (app: any) => {
     status: app.status,
     created_at: app.created_at,
     updated_at: app.updated_at,
+    // Who is signed in: the application owner or a firm user (collaborator).
+    viewerRole: member ? 'collaborator' : 'owner',
+    viewerEmail: member ? member.email : app.email,
   };
 };
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_MINUTES = 15;
 const GENERIC_VERIFY_ERROR = 'This application link is invalid. Request a new link from the GP Portal.';
+const expiredLink = (res: Response) => res.status(410).json({
+  success: false,
+  code: 'MAGIC_LINK_EXPIRED',
+  message: 'This sign-in link has expired. Request another email link to continue your application.',
+});
 
 const formatDeadline = (dateStr?: string | null): string => {
   if (!dateStr) return '';
@@ -195,7 +207,7 @@ const getSelectedGpIntakeEvent = async () => {
 const ACCESS_LINK_REQUESTED_MESSAGE =
   'If this email is authorized, an application access link has been sent. Check your inbox and spam folder.';
 
-const STORED_LINK_FIELDS = 'id, email, first_name, magic_link, events:event_id(name, application_end_date)';
+const STORED_LINK_FIELDS = 'id, email, first_name, created_at, magic_link, magic_token_hash, events:event_id(name, application_end_date)';
 
 const findExistingGpApplication = async (email: string, eventId?: string) => {
   const query = supabase
@@ -226,11 +238,34 @@ const emailStoredApplicationLink = async (application: StoredLinkApplication, re
     });
   }
 
+  let link = application.magic_link;
+  if (!canResendMagicLink(link, application.created_at)) {
+    const { token, hash } = generateMagicToken();
+    const replacement = buildMagicLink(token);
+    // Concurrent requests should email the same replacement link.
+    const { data: updated, error } = await supabase.from('gp_applications')
+      .update({ magic_link: replacement, magic_token_hash: hash })
+      .eq('id', application.id).eq('email', application.email)
+      .eq('magic_token_hash', application.magic_token_hash).is('deleted_at', null)
+      .select('magic_link').maybeSingle();
+    if (error) throw error;
+    if (updated) {
+      link = updated.magic_link;
+    } else {
+      const { data: current, error: lookupError } = await supabase.from('gp_applications')
+        .select('magic_link').eq('id', application.id).eq('email', application.email).is('deleted_at', null).maybeSingle();
+      if (lookupError) throw lookupError;
+      if (!current?.magic_link || !canResendMagicLink(current.magic_link, application.created_at)) {
+        return res.status(409).json({ success: false, message: 'Application access changed. Please request a link again.' });
+      }
+      link = current.magic_link;
+    }
+  }
   const event = Array.isArray(application.events) ? application.events[0] : application.events;
   const { subject, text, html } = getMagicLinkEmailTemplate(
     application.first_name,
     event?.name || 'the event',
-    application.magic_link,
+    link,
     formatDeadline(event?.application_end_date),
   );
   const result = await sendEmail(application.email, subject, text, html);
@@ -303,6 +338,30 @@ export const requestGpAccessLink = async (req: Request, res: Response) => {
       const existingApp = currentApplication ?? await findExistingGpApplication(normalizedEmail);
 
       if (!existingApp) {
+        // The email may belong to a firm user (collaborator) of an application.
+        const { data: member, error: memberError } = await supabase
+          .from('gp_firm_members')
+          .select('id, email, magic_token_hash, application_id, gp_applications!inner(id, first_name, last_name, company, deleted_at, events:event_id(name))')
+          .eq('email', normalizedEmail)
+          .is('removed_at', null)
+          .is('gp_applications.deleted_at', null)
+          .order('added_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (memberError) throw memberError;
+
+        if (member) {
+          const memberApplication: any = Array.isArray(member.gp_applications) ? member.gp_applications[0] : member.gp_applications;
+          if (!(await emailMemberLink(memberApplication, member))) {
+            return res.status(502).json({ success: false, message: 'The email could not be sent. Please try again.' });
+          }
+          return res.status(200).json({
+            success: true,
+            message: 'Your sign-in link was sent. Check your inbox and spam folder.',
+            applicationId: member.application_id,
+          });
+        }
+
         return res.status(404).json({
           success: false,
           code: 'APPLICATION_NOT_FOUND',
@@ -632,6 +691,106 @@ export const updateGpApplication = async (req: Request, res: Response) => {
   }
 };
 
+// Redeem a firm user (collaborator) token. Works like the owner flow: the token authenticates itself,
+// the hash lookup covers its expiry, and a successful redemption opens a session bound to this member.
+// The first time a link is used, the invited person must confirm the email address the invitation was sent to.
+const INVITATION_UNAVAILABLE = {
+  success: false,
+  code: 'INVITATION_UNAVAILABLE',
+  message: 'This invitation cannot be used. Ask the firm owner for a new invitation.',
+};
+
+const redeemFirmUserToken = async (res: Response, token: string, email?: string) => {
+  const { data: member, error: memberError } = await supabase
+    .from('gp_firm_members')
+    .select('*')
+    .eq('magic_token_hash', hashMagicToken(token))
+    .maybeSingle();
+
+  if (memberError) {
+    console.error('Error fetching firm user by magic token:', memberError);
+    return res.status(500).json({ success: false, message: 'Server error' });
+  }
+  if (!member) {
+    return res.status(403).json({ success: false, message: GENERIC_VERIFY_ERROR });
+  }
+  // A removed or revoked firm user keeps the row, so the link can say the invitation is no longer valid.
+  if (member.removed_at) {
+    return res.status(403).json(INVITATION_UNAVAILABLE);
+  }
+
+  const { data: application, error: applicationError } = await supabase
+    .from('gp_applications')
+    .select('*, events:event_id(name)')
+    .eq('id', member.application_id)
+    .is('deleted_at', null)
+    .maybeSingle();
+
+  if (applicationError) {
+    console.error('Error fetching application for firm user:', applicationError);
+    return res.status(500).json({ success: false, message: 'Server error' });
+  }
+  if (!application) {
+    return res.status(403).json(INVITATION_UNAVAILABLE);
+  }
+
+  if (isMagicLinkExpired(token, member.added_at)) return expiredLink(res);
+
+  if (member.magic_link_locked_until && new Date(member.magic_link_locked_until) > new Date()) {
+    return res.status(429).json({ success: false, code: 'INVITATION_LOCKED', message: 'Too many failed attempts. Please try again later.' });
+  }
+
+  // First use of the link: the invited person must confirm the email address first.
+  if (!member.magic_link_accessed) {
+    const eventRelation = Array.isArray(application.events) ? application.events[0] : application.events;
+
+    if (email === undefined) {
+      return res.status(200).json({
+        success: true,
+        requiresEmail: true,
+        data: { firmName: application.company, eventName: eventRelation?.name || null },
+      });
+    }
+
+    if (!safeEqual(String(member.email).toLowerCase(), email.toLowerCase().trim())) {
+      const failedAttempts = Number(member.magic_link_failed_attempts || 0) + 1;
+      const lockedUntil = failedAttempts >= MAX_FAILED_ATTEMPTS
+        ? new Date(Date.now() + LOCK_MINUTES * 60_000).toISOString()
+        : null;
+      await supabase
+        .from('gp_firm_members')
+        .update({ magic_link_failed_attempts: failedAttempts, magic_link_locked_until: lockedUntil })
+        .eq('id', member.id);
+
+      if (lockedUntil) {
+        return res.status(429).json({ success: false, code: 'INVITATION_LOCKED', message: 'Too many failed attempts. Please try again later.' });
+      }
+      return res.status(403).json({
+        success: false,
+        code: 'INVITATION_EMAIL_MISMATCH',
+        message: 'This invitation does not match this email address.',
+      });
+    }
+  }
+
+  const { data: tracked, error: trackingError } = await supabase
+    .rpc('track_gp_firm_member_magic_link_access', { member_id: member.id });
+  const trackedMember = Array.isArray(tracked) ? tracked[0] : tracked;
+  if (trackingError || !trackedMember) {
+    console.error('Error tracking firm user magic link access:', trackingError);
+    return res.status(500).json({ success: false, message: 'Unable to load application. Please try again.' });
+  }
+
+  issueGpSession(res, { id: application.id, magic_token_hash: application.magic_token_hash }, { id: member.id, magic_token_hash: member.magic_token_hash });
+
+  return res.status(200).json({
+    success: true,
+    message: 'Application loaded successfully.',
+    returning: Number(trackedMember.magic_link_access_count) > 1,
+    data: toPublicApplication(application, member),
+  });
+};
+
 // Redeem the emailed token for a GP session. Older clients can still submit the registered email.
 export const getGpApplicationByMagicToken = async (req: Request, res: Response) => {
   try {
@@ -655,8 +814,11 @@ export const getGpApplicationByMagicToken = async (req: Request, res: Response) 
     }
 
     if (!application) {
-      return res.status(403).json({ success: false, message: GENERIC_VERIFY_ERROR });
+      // Not an owner token. It may belong to a firm user (collaborator).
+      return await redeemFirmUserToken(res, token, typeof email === 'string' ? email : undefined);
     }
+
+    if (isMagicLinkExpired(token, application.created_at)) return expiredLink(res);
 
     // Honor existing lockouts from earlier attempts to verify the registered email.
     if (application.magic_link_locked_until && new Date(application.magic_link_locked_until) > new Date()) {
@@ -728,6 +890,7 @@ export const getGpApplicationByMagicToken = async (req: Request, res: Response) 
     res.status(200).json({
       success: true,
       message: 'Application loaded successfully.',
+      returning: Number(loadedApplication.magic_link_access_count) > 1,
       data: toPublicApplication({ ...loadedApplication, events: application.events }),
     });
   } catch (error: any) {
@@ -738,16 +901,20 @@ export const getGpApplicationByMagicToken = async (req: Request, res: Response) 
 
 // Session endpoints (protected by requireGpSession)
 export const getGpSession = async (req: GpSessionRequest, res: Response) => {
-  res.status(200).json({ success: true, data: toPublicApplication(req.gpApplication) });
+  res.status(200).json({ success: true, data: toPublicApplication(req.gpApplication, req.gpMember) });
 };
 
 // Checks that the current session belongs to the application that the given magic token points to.
 export const checkGpSessionForToken = async (req: GpSessionRequest, res: Response) => {
   const token = req.body?.token;
-  if (!isValidMagicTokenFormat(token) || !safeEqual(hashMagicToken(token), String(req.gpApplication.magic_token_hash))) {
+  // A firm user session is bound to the member's own link, an owner session to the application's link.
+  const sessionHash = String(req.gpMember ? req.gpMember.magic_token_hash : req.gpApplication.magic_token_hash);
+  if (!isValidMagicTokenFormat(token) || !safeEqual(hashMagicToken(token), sessionHash)) {
     return res.status(403).json({ success: false, message: 'Session does not match this link.' });
   }
-  res.status(200).json({ success: true, data: toPublicApplication(req.gpApplication) });
+  const expiresInMs = magicLinkRemainingMs(token, req.gpMember ? req.gpMember.added_at : req.gpApplication.created_at);
+  if (!expiresInMs) return expiredLink(res);
+  res.status(200).json({ success: true, expiresInMs, data: toPublicApplication(req.gpApplication, req.gpMember) });
 };
 
 export const logoutGpSession = async (_req: Request, res: Response) => {

@@ -2,9 +2,14 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowRight, CheckSquare } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 
-export default function ApplicationProgressCard() {
+type ApplicationProgressCardProps = {
+  firstName: string;
+  eventName?: string | null;
+};
+
+export default function ApplicationProgressCard({ firstName, eventName }: ApplicationProgressCardProps) {
   const params = useParams<{ token?: string }>();
   const token = params?.token;
   const completedSteps = 3;
@@ -12,37 +17,44 @@ export default function ApplicationProgressCard() {
   const completion = Math.round((completedSteps / totalSteps) * 100);
 
   return (
-    <section aria-label="Application progress" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 text-sm font-medium text-slate-800">
-          <CheckSquare className="h-4 w-4 text-blue-600" />
-          <span>Step {completedSteps} of {totalSteps} finished</span>
-        </div>
-        <span className="text-sm font-bold text-blue-700">{completion}% Complete</span>
-      </div>
-      <div
-        role="progressbar"
-        aria-label="Application completion"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={completion}
-        className="mt-4 h-2.5 overflow-hidden rounded-full bg-slate-100"
-      >
-        <div className="h-full rounded-full bg-blue-700 transition-[width]" style={{ width: `${completion}%` }} />
-      </div>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs italic text-slate-500">Application received and under review.</p>
+    <section
+      aria-label="Application progress"
+      className="grid gap-5 rounded-2xl border border-slate-200 bg-gradient-to-br from-[#f3f9fb] to-white p-6 shadow-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:p-7"
+    >
+      <div className="min-w-0">
+        <p className="text-[10px] font-extrabold uppercase tracking-[1.1px] text-[#116076]">
+          Application workspace{eventName ? ` · ${eventName}` : ""}
+        </p>
+        <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">Welcome back, {firstName}</h2>
+        <p className="mt-2 max-w-md text-sm leading-6 text-slate-500">
+          Your application has been received. The RAISE team will review your information and email you when there is an update.
+        </p>
         {token ? (
           <Link
             href={`/gp-application/form/${token}`}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 transition hover:text-blue-900"
+            className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#116076] transition hover:text-[#0b4455]"
           >
             View application
             <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         ) : null}
       </div>
+
+      <div className="min-w-[190px] rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <p className="text-[11px] text-slate-500">Application progress</p>
+        <p className="mt-1 text-3xl font-bold leading-none text-[#116076]">{completion}%</p>
+        <div
+          role="progressbar"
+          aria-label="Application completion"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={completion}
+          className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100"
+        >
+          <div className="h-full rounded-full bg-[#2d9ab7] transition-[width]" style={{ width: `${completion}%` }} />
+        </div>
+        <p className="mt-2 text-[11px] text-slate-500">Step {completedSteps} of {totalSteps} finished</p>
+      </div>
     </section>
   );
 }
- 

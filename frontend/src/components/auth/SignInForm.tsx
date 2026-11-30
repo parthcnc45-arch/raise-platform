@@ -7,7 +7,7 @@ import Logo from "@/components/common/Logo";
 import { apiClient } from "@/utils/apiClient";
 import Input from "@/components/ui/Input";
 import Button from "@/components/ui/Button";
-import { Eye, EyeOff, Lock, Mail } from "lucide-react";
+import { Eye, EyeOff, Lock, Mail, ShieldCheck } from "lucide-react";
 
 export default function SignInForm() {
   const router = useRouter();
@@ -80,14 +80,18 @@ export default function SignInForm() {
 
       {/* Header */}
       <div className="mb-8 text-center">
-        <h1 className="text-3xl font-bold tracking-tight text-slate-900">
+        <div aria-hidden="true" className="mx-auto mb-5 grid size-14 place-items-center rounded-[16px] border border-[#d4e8ec] bg-[#eaf4f5] text-[#258399] shadow-[0_6px_16px_rgba(45,154,183,0.12)]">
+          <ShieldCheck className="size-7" strokeWidth={1.6} />
+        </div>
+        <h1 className="text-[28px] font-[650] leading-[1.2] tracking-[-0.9px] text-slate-900 min-[681px]:text-[30px]">
           Log In
         </h1>
+        <p className="mt-2 text-[13px] text-[#667b85]">Sign in to your administrator account.</p>
       </div>
 
       {/* Alert Error Box */}
       {apiError && (
-        <div className="mb-6 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs font-semibold text-rose-700">
+        <div role="alert" className="mb-6 rounded-[9px] border border-[#f4c6c2] bg-[#fff4f3] px-[17px] py-[13px] text-xs font-semibold text-[#9b2e27] shadow-[0_2px_8px_rgba(0,0,0,0.025)]">
           {apiError}
         </div>
       )}
@@ -140,7 +144,7 @@ export default function SignInForm() {
             type="submit"
             variant="primary"
             size="lg"
-            className="w-full shadow-md shadow-blue-600/20"
+            className="w-full shadow-[0_8px_18px_rgba(45,154,183,0.28)]"
             isLoading={loading}
           >
             Sign In
@@ -149,7 +153,7 @@ export default function SignInForm() {
       </form>
 
       {/* GP applicants use a separate email-link portal, not this admin login */}
-      <div className="mt-8 border-t border-slate-200 pt-6 text-center text-sm text-slate-500">
+      <div className="mt-8 rounded-[10px] border border-[#d4e8ec] bg-[#f3f9fb] px-4 py-3.5 text-center text-[13px] text-[#516e79]">
         Applying as a GP?{" "}
         <Link
           href="/gp-portal"

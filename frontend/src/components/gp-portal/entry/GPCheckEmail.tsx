@@ -6,7 +6,7 @@ import { Check, LockKeyhole, Mail, RotateCw } from "lucide-react";
 import Button from "@/components/ui/Button";
 import { apiClient } from "@/utils/apiClient";
 import GPEntryHeader from "./GPEntryHeader";
-import { getEmailRequestSnapshot, readEmailRequest } from "./emailRequest";
+import { getDeliveryFailure, getEmailRequestSnapshot, readEmailRequest } from "./emailRequest";
 
 const steps = [
   ["Find the RAISE application email", "Check your inbox. If needed, check your spam or promotions folder."],
@@ -55,19 +55,16 @@ export default function GPCheckEmail() {
         body: JSON.stringify({ mode: "resend", email: request.email, applicationId: request.applicationId }),
       });
       const result = await response.json().catch(() => null);
+      const deliveryFailure = getDeliveryFailure(response.status, result?.message);
 
       if (response.ok && result?.success) {
         setNotice({
           kind: "success",
           title: "Email link sent again",
-          message: "We resent your original application link. Check your inbox or spam folder.",
+          message: "Check your inbox or spam folder for your application link.",
         });
-      } else if (response.status === 429) {
-        setNotice({
-          kind: "warning",
-          title: "Too many link requests",
-          message: result?.message || "Please wait a few minutes before requesting another link.",
-        });
+      } else if (deliveryFailure) {
+        setNotice(deliveryFailure);
       } else if (response.status === 404 && result?.code === "APPLICATION_NOT_FOUND") {
         setNotice({ kind: "error", title: "No application found", message: result.message });
       } else if (response.status === 409 && result?.code === "STORED_LINK_UNAVAILABLE") {
@@ -85,8 +82,8 @@ export default function GPCheckEmail() {
   return (
     <>
       <GPEntryHeader />
-      <main className="mx-auto mb-[25px] mt-[22px] w-full max-w-[1220px] px-3 min-[621px]:mt-[55px] min-[621px]:px-6">
-        <nav aria-label="Breadcrumb" className="mb-[19px] text-xs text-[#71818b]">
+      <main className="mx-auto mb-[38px] mt-5 w-full max-w-[1220px] px-3 min-[681px]:mt-[35px] min-[681px]:px-6 min-[901px]:mt-[58px]">
+        <nav aria-label="Breadcrumb" className="mb-3 text-xs text-[#71818b] min-[681px]:mb-[19px]">
           <Link href={entryHref} className="hover:underline">RAISE Portal</Link>
           <span className="font-semibold text-[#304b59]"> / GP Application / Check Your Email</span>
         </nav>
@@ -100,14 +97,14 @@ export default function GPCheckEmail() {
             <Link href="/gp-portal" className="mt-4 inline-block font-semibold text-[#258399] hover:underline">Go to application entry</Link>
           </section>
         ) : (
-          <section aria-labelledby="check-email-title" className="grid overflow-hidden rounded-[15px] border border-[#d8e4e8] bg-white shadow-[0_14px_45px_rgba(19,55,70,0.055)] min-[921px]:min-h-[595px] min-[921px]:grid-cols-[61%_39%]">
-            <div className="min-w-0 px-6 py-[29px] min-[621px]:max-[921px]:p-[35px] min-[921px]:px-[58px] min-[921px]:pb-[43px] min-[921px]:pt-12">
-              <p className="text-[11px] font-extrabold tracking-[1.2px] text-[#29728a] uppercase">Email verification · Application access</p>
-              <div className="my-[22px] flex size-[76px] items-center justify-center rounded-[22px] border border-[#cfe3e8] bg-[#ebf6f8] text-[#116076]">
-                <Mail size={36} strokeWidth={1.8} aria-hidden="true" />
+          <section aria-labelledby="check-email-title" className="flex flex-col overflow-hidden rounded-[15px] border border-[#d8e4e8] bg-white shadow-[0_14px_45px_rgba(19,55,70,0.055)] min-[681px]:grid min-[681px]:min-h-[604px] min-[681px]:grid-cols-[40%_60%] min-[901px]:grid-cols-[44%_56%]">
+            <div className="min-w-0 px-6 py-[29px] min-[681px]:col-start-2 min-[681px]:row-start-1 min-[681px]:px-[30px] min-[681px]:py-9 min-[901px]:px-[59px] min-[901px]:pb-[42px] min-[901px]:pt-[47px]">
+              <p className="text-[11px] font-bold uppercase tracking-[1.55px] text-[#258399]">Email verification · Application access</p>
+              <div className="my-5 flex size-[60px] items-center justify-center rounded-[16px] border border-[#d4e8ec] bg-[#eaf4f5] text-[#258399]">
+                <Mail size={28} strokeWidth={1.8} aria-hidden="true" />
               </div>
-              <h1 id="check-email-title" className="mb-[13px] text-[28px] font-bold leading-[1.15] tracking-[-1.3px] min-[621px]:max-[921px]:text-[32px] min-[921px]:text-[36px]">Check your email</h1>
-              <p className="mb-[22px] max-w-[480px] text-sm leading-[1.7] text-[#5d747e]">
+              <h1 id="check-email-title" className="mb-2.5 text-2xl font-[650] leading-[1.2] tracking-[-0.9px] min-[681px]:text-[27px]">Check your email</h1>
+              <p className="mb-[26px] max-w-[500px] text-[13px] leading-[1.55] text-[#667b85]">
                 {request.mode === "return"
                   ? "We sent a sign-in link for your existing RAISE application. Open the email to return to your application."
                   : "Your application access link is on its way. Open the email and use the link to continue your RAISE application."}
@@ -141,23 +138,26 @@ export default function GPCheckEmail() {
                 ))}
               </ol>
               <div className="mt-[27px] flex flex-col gap-[11px] min-[621px]:flex-row min-[621px]:flex-wrap min-[621px]:items-center">
-                <Button type="button" variant="outline" size="sm" onClick={resend} isLoading={resending} className="min-h-[43px] gap-[7px] rounded-[7px] border-[#bdd4da] px-[15px] font-bold text-[#116076] hover:bg-[#f1f8f9]">
+                <Button type="button" variant="outline" size="sm" onClick={resend} isLoading={resending} className="min-h-[45px] gap-[7px] rounded-[7px] border-[#cddae0] px-[15px] font-[650] text-[#258399] hover:bg-[#f1f8f9]">
                   {!resending && <RotateCw size={14} aria-hidden="true" />}
                   {resending ? "Resending..." : "Resend email link"}
                 </Button>
-                <Link href={entryHref} className="px-1 py-2.5 text-center text-xs font-bold text-[#116076] hover:underline">
+                <Link href={entryHref} className="px-1 py-2.5 text-center text-xs font-bold text-[#258399] hover:underline">
                   Use a different email address
                 </Link>
               </div>
             </div>
 
-            <aside aria-labelledby="check-email-help" className="min-w-0 border-t border-[#d9e8eb] bg-[#edf5f6] px-6 py-[27px] min-[621px]:max-[921px]:px-[35px] min-[621px]:max-[921px]:py-[25px] min-[921px]:border-l min-[921px]:border-t-0 min-[921px]:px-[39px] min-[921px]:pb-10 min-[921px]:pt-[50px]">
-              <p className="text-[11px] font-extrabold tracking-[1.15px] text-[#116076] uppercase">What happens next?</p>
-              <h2 id="check-email-help" className="mt-[11px] mb-[22px] text-[23px] leading-[1.52] font-bold tracking-[-0.55px]">One secure link.<br />No password.</h2>
-              <ul className="grid grid-cols-1 gap-[22px] min-[621px]:max-[921px]:grid-cols-2">
+            <aside aria-labelledby="check-email-help" className="min-w-0 border-t border-[#d9e8eb] relative overflow-hidden bg-[#eaf4f5] after:pointer-events-none after:absolute after:-bottom-[217px] after:-right-[220px] after:h-[380px] after:w-[380px] after:rounded-full after:border after:border-[rgba(45,154,183,0.15)] after:shadow-[0_0_0_36px_rgba(255,255,255,0.16),0_0_0_78px_rgba(255,255,255,0.1)] after:content-[''] [&>*]:relative [&>*]:z-[1] px-[25px] py-7 min-[681px]:col-start-1 min-[681px]:row-start-1 min-[681px]:border-t-0 min-[681px]:px-[26px] min-[681px]:py-[39px] min-[901px]:pb-[45px] min-[901px]:pl-12 min-[901px]:pr-[47px] min-[901px]:pt-[51px]">
+              <p className="inline-flex items-center gap-2 rounded-full border border-[#cfe3e8] bg-white/70 px-3 py-1 text-[10px] font-bold uppercase tracking-[1.4px] text-[#258399]">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-[#2d9ab7]" />
+                What happens next?
+              </p>
+              <h2 id="check-email-help" className="my-3 text-[26px] font-[650] leading-[1.18] tracking-[-1.35px] min-[681px]:my-[19px] min-[681px]:text-[30px] min-[901px]:text-[35px]">One secure link.<br /><span className="text-[#2d9ab7]">No password.</span></h2>
+              <ul className="mt-6 grid grid-cols-1 gap-3">
                 {tips.map(({ icon: Icon, title, text }) => (
-                  <li key={title} className="flex items-start gap-3">
-                    <span className="flex size-[33px] shrink-0 items-center justify-center rounded-[10px] border border-[#d4e8ec] bg-white text-[#216b7d]">
+                  <li key={title} className="flex items-start gap-3 rounded-[10px] border border-[#d4e8ec] bg-white px-[14px] py-3 shadow-[0_2px_8px_rgba(19,55,70,0.04)]">
+                    <span className="flex size-[33px] shrink-0 items-center justify-center rounded-[8px] bg-[#eaf4f5] text-[#216b7d]">
                       <Icon size={17} aria-hidden="true" />
                     </span>
                     <div>

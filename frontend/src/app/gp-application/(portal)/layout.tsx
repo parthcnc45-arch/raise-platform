@@ -2,8 +2,9 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter, usePathname } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { apiClient } from "@/utils/apiClient";
+import { verifyApplicationLink } from "@/components/gp-portal/verifyApplicationLink";
 import GPPortalHeader from "@/components/gp-portal/GPPortalHeader";
 import GPPortalFooter from "@/components/gp-portal/GPPortalFooter";
 import type { GPApplication } from "@/components/gp-portal/types";
@@ -20,7 +21,6 @@ function LoadingView() {
 
 function GPPortalLayoutContent({ token, children }: { token: string; children: React.ReactNode }) {
   const router = useRouter();
-  const pathname = usePathname();
 
   const [application, setApplication] = useState<GPApplication | null>(null);
   const [error, setError] = useState("");
@@ -33,37 +33,15 @@ function GPPortalLayoutContent({ token, children }: { token: string; children: R
 
     const controller = new AbortController();
     const { signal } = controller;
-    const checkSession = () => apiClient("/gp-applications/session/check", {
-      method: "POST",
-      body: JSON.stringify({ token }),
-      signal,
-    });
 
     (async () => {
       try {
-        // Reuse the session only if it belongs to the application in the link.
-        let response = await checkSession();
-
+        const result = await verifyApplicationLink(token, signal);
         if (signal.aborted) return;
-        if (response.status === 401 || response.status === 403) {
-          response = await apiClient(`/gp-applications/view/${encodeURIComponent(token)}`, {
-            method: "POST",
-            signal,
-          });
-
-          if (signal.aborted) return;
-          if (response.ok) {
-            response = await checkSession();
-          }
-        }
-
-        const data = await response.json().catch(() => null);
-        if (signal.aborted) return;
-
-        if (response.ok && data?.success && data.data) {
-          setApplication(data.data);
+        if (result.ok) {
+          setApplication(result.application);
         } else {
-          setError(data?.message || "We could not open this application. Please try again.");
+          setError(result.message);
         }
       } catch {
         if (!signal.aborted) setError("We could not reach the server. Please try again.");
@@ -100,10 +78,15 @@ function GPPortalLayoutContent({ token, children }: { token: string; children: R
     return <LoadingView />;
   }
 
-  const email = application.email || "";
-  const firstName = application?.firstName || application?.first_name || "GP Partner";
-  const fullName = [firstName, application?.lastName || application?.last_name || ""].filter(Boolean).join(" ");
-  const activePage = pathname.includes("/form") ? "application" : "overview";
+  // A firm user signs in with their own email and has no name on record, so the email prefix is used.
+  const isCollaborator = application.viewerRole === "collaborator";
+  const email = (isCollaborator ? application.viewerEmail : application.email) || "";
+  const firstName = isCollaborator
+    ? email.split("@")[0] || "GP Partner"
+    : application?.firstName || application?.first_name || "GP Partner";
+  const fullName = isCollaborator
+    ? firstName
+    : [firstName, application?.lastName || application?.last_name || ""].filter(Boolean).join(" ");
 
   return (
     <GPPortalProvider
@@ -122,7 +105,6 @@ function GPPortalLayoutContent({ token, children }: { token: string; children: R
           company={application?.company}
           eventName={getEventName(application)}
           token={token}
-          activePage={activePage}
           onSignOut={signOut}
         />
         <main className="w-full flex-1">

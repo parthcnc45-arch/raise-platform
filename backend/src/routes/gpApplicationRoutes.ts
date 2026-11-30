@@ -13,9 +13,10 @@ import {
   logoutGpSession,
   getGpApplicationDetails,
 } from '../controllers/gpApplicationController.js';
+import { listFirmUsers, addFirmUser, resendFirmUserLink, removeFirmUser } from '../controllers/gpFirmUserController.js';
 import { protect, authorize } from '../middleware/authMiddleware.js';
 import { requireGpSession } from '../middleware/gpSessionMiddleware.js';
-import { magicLinkLimiter, gpAccessLinkIpLimiter, gpAccessLinkEmailLimiter } from '../middleware/rateLimiter.js';
+import { magicLinkLimiter, gpAccessLinkIpLimiter, gpAccessLinkEmailLimiter, gpFirmUserLimiter } from '../middleware/rateLimiter.js';
 
 const router = express.Router();
 
@@ -29,6 +30,12 @@ router.post('/access-link', gpAccessLinkIpLimiter, gpAccessLinkEmailLimiter, req
 router.get('/session', requireGpSession as any, getGpSession as any);
 router.post('/session/check', requireGpSession as any, checkGpSessionForToken as any);
 router.post('/session/logout', logoutGpSession as any);
+
+// Firm users: collaborators who sign in with their own magic link. Only the owner can change the list.
+router.get('/session/firm-users', requireGpSession as any, listFirmUsers as any);
+router.post('/session/firm-users', gpFirmUserLimiter, requireGpSession as any, addFirmUser as any);
+router.post('/session/firm-users/:memberId/resend', gpFirmUserLimiter, requireGpSession as any, resendFirmUserLink as any);
+router.delete('/session/firm-users/:memberId', gpFirmUserLimiter, requireGpSession as any, removeFirmUser as any);
 
 // Admin routes: authenticated + admin / super_admin only
 router.use(protect as any);

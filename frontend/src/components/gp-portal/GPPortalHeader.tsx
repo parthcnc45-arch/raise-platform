@@ -3,23 +3,20 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import Logo from "@/components/common/Logo";
-import { X, HelpCircle, LogOut, LayoutDashboard, FileText } from "lucide-react";
+import { X, LogOut } from "lucide-react";
 
 type GPPortalHeaderProps = {
   fullName: string;
   company?: string;
   eventName?: string;
   token: string;
-  activePage: "application" | "overview";
   onSignOut: () => void;
 };
 
 export default function GPPortalHeader({
-  fullName,
   company,
   eventName,
   token,
-  activePage,
   onSignOut,
 }: GPPortalHeaderProps) {
   const [isFaqOpen, setIsFaqOpen] = useState(false);
@@ -28,32 +25,8 @@ export default function GPPortalHeader({
     <>
       <header className="sticky top-0 z-30 w-full bg-white shadow-sm">
         <div className="mx-auto grid h-16 w-full max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 sm:h-20 sm:px-8">
-          {/* Left: Quick Navigation / Brand Indicator */}
-          <div className="flex items-center justify-start gap-2 text-base font-medium text-slate-600 sm:gap-5">
-            <Link
-              href={`/gp-application/details/${token}`}
-              className={`flex items-center gap-1.5 transition hover:text-[#1B365D] ${
-                activePage === "overview"
-                  ? "font-semibold text-[#1B365D]"
-                  : "text-slate-500"
-              }`}
-            >
-              <LayoutDashboard className="h-5 w-5" aria-label="Dashboard" />
-              <span className="hidden md:inline">Dashboard</span>
-            </Link>
-            <span className="hidden text-slate-300 sm:inline">|</span>
-            <Link
-              href={`/gp-application/form/${token}`}
-              className={`flex items-center gap-1.5 transition hover:text-[#1B365D] ${
-                activePage === "application"
-                  ? "font-semibold text-[#1B365D]"
-                  : "text-slate-500"
-              }`}
-            >
-              <FileText className="h-5 w-5" aria-label="Application" />
-              <span className="hidden md:inline">Application</span>
-            </Link>
-          </div>
+          {/* Left spacer keeps the wordmark centered */}
+          <div aria-hidden />
 
           {/* Center: RAISE Wordmark */}
           <div className="text-center">
