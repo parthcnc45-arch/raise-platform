@@ -8,7 +8,6 @@ import PortfolioHighlightsStep, { emptyPortfolioCompany } from "./PortfolioHighl
 import FinalSubmissionStep from "./FinalSubmissionStep";
 import ProfilePreviewStep from "./ProfilePreviewStep";
 import SubmissionConfirmation from "./SubmissionConfirmation";
-import { apiClient } from "@/utils/apiClient";
 import { CheckOption, joinEthnicities, parseEthnicities, sectionTitleCls, toList } from "./formUi";
 import type { FinalSubmissionData, PortfolioCompany, TrackRecordData } from "./types";
 
@@ -29,28 +28,6 @@ const STEP_META = [
   { title: "Database Opt-In & Profile", subtitle: "Choose how your profile is shown and add your branding." },
 ] as const;
 
-type SavedDraft = {
-  values?: Record<string, string>;
-  trackRecord?: Partial<TrackRecordData>;
-  portfolioCompanies?: PortfolioCompany[];
-  finalSubmission?: Partial<FinalSubmissionData>;
-};
-
-// Reads the draft saved with "Save for later". The wizard only renders in the browser (the portal layout waits for the
-// signed-in session first), so localStorage is available when the state is created.
-const readSavedDraft = (): SavedDraft => {
-  if (typeof window === "undefined") return {};
-  try {
-    const saved = localStorage.getItem("gp_app_draft");
-    if (!saved) return {};
-    const parsed = JSON.parse(saved);
-    // Older drafts only stored the flat page 1-2 values
-    return parsed.values ? parsed : { values: parsed };
-  } catch {
-    return {};
-  }
-};
-
 export default function GPApplicationWizard({
   applicantName,
   company,
@@ -64,8 +41,6 @@ export default function GPApplicationWizard({
   const stepParam = Number(searchParams.get("step"));
   const currentStep = Number.isInteger(stepParam) && stepParam >= 1 && stepParam <= 5 ? stepParam - 1 : 0;
   const goToStep = (step: number) => router.push(`${pathname}?step=${step + 1}`, { scroll: false });
-
-  const [draft] = useState<SavedDraft>(readSavedDraft);
 
   const [values, setValues] = useState<Record<string, string>>(() => ({
     firmName: company || "",
@@ -112,14 +87,11 @@ export default function GPApplicationWizard({
     serviceCompliance: "",
     serviceInsurance: "",
     hasCfo: "",
-    ...draft.values,
   }));
 
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [submitting, setSubmitting] = useState(false);
-  const [submitFailed, setSubmitFailed] = useState(false);
+  const [submissionUnavailable, setSubmissionUnavailable] = useState(false);
   const [previewing, setPreviewing] = useState(false);
-  const [saveMessage, setSaveMessage] = useState("");
   const [errorScrollTick, setErrorScrollTick] = useState(0);
 
   // Errors found while redirecting from a page that was opened too early (see the guard below)
@@ -148,13 +120,10 @@ export default function GPApplicationWizard({
     numberOfFunds: "",
     funds: Array.from({ length: 10 }, (_, i) => emptyFund(`fund-${i}`)),
     supplementalInfo: "",
-    ...draft.trackRecord,
   }));
 
   const [portfolioCompanies, setPortfolioCompanies] = useState<PortfolioCompany[]>(() =>
-    Array.isArray(draft.portfolioCompanies) && draft.portfolioCompanies.length === 3
-      ? draft.portfolioCompanies
-      : Array.from({ length: 3 }, (_, i) => emptyPortfolioCompany(`portfolio-${i}`))
+    Array.from({ length: 3 }, (_, i) => emptyPortfolioCompany(`portfolio-${i}`))
   );
 
   const [finalSubmission, setFinalSubmission] = useState<FinalSubmissionData>(() => ({
@@ -166,51 +135,11 @@ export default function GPApplicationWizard({
     shareDeck: "",
     allowPerformance: "",
     showEmail: "",
-    ...draft.finalSubmission,
   }));
 
   const updateValue = (name: string, value: string) => {
     setValues((current) => ({ ...current, [name]: value }));
     if (errors[name]) setErrors((current) => ({ ...current, [name]: "" }));
-  };
-
-  // Keeps the answers in this browser, in the same draft that "Save for Later" writes. After a successful submit this lets
-  // the person reopen any page of the form from this browser (for example to review the permissions).
-  const persistDraft = () => {
-    try {
-      localStorage.setItem(
-        "gp_app_draft",
-        JSON.stringify({
-          values,
-          trackRecord,
-          portfolioCompanies,
-          // blob: preview URLs only live for this page load, so they are not saved
-          finalSubmission: { ...finalSubmission, companyLogoUrl: undefined, headshotUrl: undefined },
-        })
-      );
-    } catch {
-      // Storage can be full or blocked. The submission itself does not depend on it.
-    }
-  };
-
-  const handleSaveForLater = () => {
-    try {
-      localStorage.setItem(
-        "gp_app_draft",
-        JSON.stringify({
-          values,
-          trackRecord,
-          portfolioCompanies,
-          // blob: preview URLs only live for this page load, so they are not saved
-          finalSubmission: { ...finalSubmission, companyLogoUrl: undefined, headshotUrl: undefined },
-        })
-      );
-      setSaveMessage("Your progress has been saved. You can return anytime.");
-      setTimeout(() => setSaveMessage(""), 4000);
-    } catch {
-      setSaveMessage("Draft saved locally.");
-      setTimeout(() => setSaveMessage(""), 4000);
-    }
   };
 
   const selectedEthnicities = parseEthnicities(values.partnerEthnicities);
@@ -322,41 +251,8 @@ export default function GPApplicationWizard({
     return Object.keys(nextErrors).length === 0;
   };
 
-  // Sends the finished application to the server. The server stores it once and returns the reference; a second
-  // submit gets "already submitted" instead of a duplicate. If anything fails, the saved draft stays untouched.
-  const submitApplication = async () => {
-    if (submitting) return;
-    setSubmitting(true);
-    setSubmitFailed(false);
-    try {
-      const response = await apiClient("/gp-applications/session/submit", {
-        method: "POST",
-        body: JSON.stringify({
-          formData: {
-            values,
-            trackRecord,
-            portfolioCompanies,
-            // blob: preview URLs only live for this page load
-            finalSubmission: { ...finalSubmission, companyLogoUrl: undefined, headshotUrl: undefined },
-          },
-        }),
-      });
-      const body = await response.json().catch(() => null);
-      if (response.ok && body?.success) {
-        persistDraft();
-        router.push("/gp-application/submitted");
-      } else if (response.status === 409 && body?.code === "ALREADY_SUBMITTED") {
-        persistDraft();
-        router.push("/gp-application/submitted?already=1");
-      } else {
-        setSubmitFailed(true);
-      }
-    } catch {
-      setSubmitFailed(true);
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  // Application persistence is disabled. Keep answers only in React state for this open page session.
+  const submitApplication = () => setSubmissionUnavailable(true);
 
   const handleNext = (e: FormEvent) => {
     e.preventDefault();
@@ -370,7 +266,7 @@ export default function GPApplicationWizard({
         setPreviewing(true);
         window.scrollTo({ top: 0, behavior: "smooth" });
       } else {
-        void submitApplication();
+        submitApplication();
       }
     } else {
       goToStep(currentStep + 1);
@@ -385,14 +281,12 @@ export default function GPApplicationWizard({
 
   const displayCompany = (values.firmName || company || "CODEANDCORE").toUpperCase().replace(/\s+/g, "");
 
-  if (submitFailed) {
+  if (submissionUnavailable) {
     return (
       <SubmissionConfirmation
-        state="failed"
-        retrying={submitting}
-        onRetry={() => void submitApplication()}
+        state="unavailable"
         onBack={() => {
-          setSubmitFailed(false);
+          setSubmissionUnavailable(false);
           window.scrollTo({ top: 0, behavior: "smooth" });
         }}
       />
@@ -411,8 +305,7 @@ export default function GPApplicationWizard({
           setPreviewing(false);
           window.scrollTo({ top: 0, behavior: "smooth" });
         }}
-        onSubmit={() => void submitApplication()}
-        submitting={submitting}
+        onSubmit={submitApplication}
       />
     );
   }
@@ -431,9 +324,6 @@ export default function GPApplicationWizard({
             <p className="mt-1 text-2xl font-bold leading-tight text-[#1B365D]">{STEP_META[currentStep].title}</p>
             <p className="mt-1 text-xs text-slate-500">{STEP_META[currentStep].subtitle}</p>
           </div>
-          <span role="status" aria-live="polite" className={saveMessage ? "rounded-md bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700" : "hidden"}>
-            {saveMessage}
-          </span>
         </div>
         <div
           role="progressbar"
@@ -463,9 +353,8 @@ export default function GPApplicationWizard({
                 WELCOME {displayCompany}
               </h1>
               <p className="text-[#333333] text-xs leading-relaxed">
-                Welcome! Complete this form to create and edit your {eventName || "RAISE"} profile.
-                You may choose to complete portions now and return later to finish by clicking the
-                &apos;Save for Later&apos; button below.
+                You can preview your {eventName || "RAISE"} application. Saving and submission are currently unavailable.
+                Leaving or refreshing the form clears your answers.
               </p>
             </div>
 
@@ -952,8 +841,8 @@ export default function GPApplicationWizard({
             )}
             <button
               type="button"
-              onClick={handleSaveForLater}
-              className="rounded-lg border border-slate-300 bg-slate-100 px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-700 shadow-sm transition hover:bg-slate-200"
+              disabled
+              className="cursor-not-allowed rounded-lg border border-slate-300 bg-slate-100 px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500 shadow-sm"
             >
               Save for Later
             </button>
@@ -965,7 +854,7 @@ export default function GPApplicationWizard({
               className="rounded-lg bg-[#2d9ab7] px-7 py-2.5 text-xs font-semibold uppercase tracking-wide text-white shadow-sm transition hover:bg-[#258399] focus:outline-none focus:ring-2 focus:ring-[#2d9ab7]/40"
             >
               {currentStep < 4
-                ? "Save & Continue"
+                ? "Continue"
                 : finalSubmission.publishOption === "Yes"
                   ? "Preview Profile"
                   : "Submit Application"}

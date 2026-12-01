@@ -13,12 +13,11 @@ import {
   logoutGpSession,
   getGpApplicationDetails,
   getGpSubmission,
-  submitGpApplication,
 } from '../controllers/gpApplicationController.js';
 import { listFirmUsers, addFirmUser, resendFirmUserLink, removeFirmUser } from '../controllers/gpFirmUserController.js';
 import { protect, authorize } from '../middleware/authMiddleware.js';
 import { requireGpSession } from '../middleware/gpSessionMiddleware.js';
-import { magicLinkLimiter, gpAccessLinkIpLimiter, gpAccessLinkEmailLimiter, gpFirmUserLimiter, gpSubmitLimiter } from '../middleware/rateLimiter.js';
+import { magicLinkLimiter, gpAccessLinkIpLimiter, gpAccessLinkEmailLimiter, gpFirmUserLimiter } from '../middleware/rateLimiter.js';
 
 const router = express.Router();
 
@@ -37,7 +36,6 @@ router.post('/session/logout', logoutGpSession as any);
 
 // Application submission and its status (shown on the Submission Confirmation page)
 router.get('/session/submission', requireGpSession as any, getGpSubmission as any);
-router.post('/session/submit', gpSubmitLimiter, requireGpSession as any, submitGpApplication as any);
 
 // Firm users: collaborators who sign in with their own magic link. Only the owner can change the list.
 router.get('/session/firm-users', requireGpSession as any, listFirmUsers as any);

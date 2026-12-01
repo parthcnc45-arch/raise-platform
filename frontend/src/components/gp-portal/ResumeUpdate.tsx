@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 
-export type ResumeProgress = "notStarted" | "inProgress" | "submitted";
+export type ResumeProgress = "notStarted" | "submitted";
 export type DatabasePermission = "optedIn" | "optedOut" | "notChosen";
 
 type ResumeUpdateProps = {
@@ -10,20 +10,13 @@ type ResumeUpdateProps = {
   eventName: string;
   firmName: string;
   databasePermission: DatabasePermission;
-  // True when the saved draft says "Yes" to LP publication but the sharing permissions are not filled in yet.
-  permissionsIncomplete: boolean;
   reference?: string | null;
 };
 
 const HERO: Record<ResumeProgress, { title: string; text: string; badge: string }> = {
-  inProgress: {
-    title: "Continue where you left off",
-    text: "Your existing application details have been preserved. Review the last section before submitting.",
-    badge: "In Progress",
-  },
   notStarted: {
     title: "Start your application",
-    text: "You have not saved any answers yet. Begin your application whenever you are ready.",
+    text: "Application answers are not saved. Complete the form in one visit; leaving or refreshing the page clears your answers.",
     badge: "Not Started",
   },
   submitted: {
@@ -35,7 +28,6 @@ const HERO: Record<ResumeProgress, { title: string; text: string; badge: string 
 
 const PROGRESS_LABELS: Record<ResumeProgress, string> = {
   notStarted: "Not Started",
-  inProgress: "In Progress",
   submitted: "Submitted",
 };
 
@@ -71,15 +63,10 @@ export default function ResumeUpdate({
   eventName,
   firmName,
   databasePermission,
-  permissionsIncomplete,
   reference,
 }: ResumeUpdateProps) {
   const hero = HERO[progress];
   const submitted = progress === "submitted";
-  const permissionValue =
-    databasePermission === "optedIn" && permissionsIncomplete
-      ? `${PERMISSION_LABELS.optedIn} · sharing permissions incomplete`
-      : PERMISSION_LABELS[databasePermission];
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-8 sm:px-6">
@@ -120,7 +107,7 @@ export default function ResumeUpdate({
             ["Selected event", eventName || "—"],
             ["Firm", firmName || "—"],
             ["Application progress", PROGRESS_LABELS[progress]],
-            ["Database permission", permissionValue],
+            ["Database permission", PERMISSION_LABELS[databasePermission]],
           ].map(([label, value]) => (
             <div key={label} className="rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3">
               <dt className="text-[11px] font-semibold text-slate-500">{label}</dt>
@@ -131,12 +118,12 @@ export default function ResumeUpdate({
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h3 className="text-base font-bold text-slate-900">Resume your application</h3>
-            <p className="mt-1 text-xs text-slate-500">Continue editing your saved answers, or review your final submission.</p>
+            <h3 className="text-base font-bold text-slate-900">Application form</h3>
+            <p className="mt-1 text-xs text-slate-500">Form answers are kept only while the form page remains open.</p>
           </div>
           {!submitted && (
             <Link href="/gp-application/form?step=1" className={primaryLink}>
-              {progress === "notStarted" ? "Start application →" : "Continue form →"}
+              Start application →
             </Link>
           )}
         </div>
@@ -164,7 +151,7 @@ export default function ResumeUpdate({
         </p>
         <div className="mt-4">
           <Link href="/gp-application/form?step=5" className={secondaryLink}>
-            {permissionsIncomplete ? "Update sharing permissions →" : "Review current permissions →"}
+            Review permissions →
           </Link>
         </div>
       </section>

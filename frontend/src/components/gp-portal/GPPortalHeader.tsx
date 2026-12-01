@@ -124,8 +124,7 @@ export default function GPPortalHeader({
                   4. Can I save my application and return later?
                 </h3>
                 <p className="mt-1">
-                  Yes! Click the &quot;Save for Later&quot; button at the bottom of any page.
-                  You can resume your progress at any time using your personal magic link.
+                  Application answers are not saved yet. Complete the form in one visit; leaving or refreshing the page clears your answers.
                 </p>
               </div>
 

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Check, CircleAlert, CircleX } from "lucide-react";
 
-export type SubmissionState = "submitted" | "private" | "already" | "failed" | "notSubmitted";
+export type SubmissionState = "submitted" | "private" | "already" | "failed" | "notSubmitted" | "unavailable";
 
 type SubmissionConfirmationProps = {
   state: SubmissionState;
@@ -33,7 +33,11 @@ const CONTENT: Record<SubmissionState, { title: string; body: string }> = {
   },
   failed: {
     title: "Submission was not completed",
-    body: "An error prevented submission. The saved draft is preserved; retry when available.",
+    body: "An error prevented submission. Please return to the application and try again when available.",
+  },
+  unavailable: {
+    title: "Application was not submitted",
+    body: "Application submission is currently unavailable. Your answers have not been saved and will be lost when you leave or refresh this page.",
   },
   notSubmitted: {
     title: "Application not submitted yet",
@@ -75,6 +79,7 @@ export default function SubmissionConfirmation({
 }: SubmissionConfirmationProps) {
   const content = CONTENT[state];
   const isFailure = state === "failed";
+  const isUnavailable = state === "unavailable";
   const isNotSubmitted = state === "notSubmitted";
   const received = state === "submitted" || state === "private" || state === "already";
 
@@ -90,10 +95,10 @@ export default function SubmissionConfirmation({
       <section className={`${card} text-center`} aria-live="polite">
         <span
           className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full text-white shadow-lg ${
-            isFailure ? "bg-rose-500" : isNotSubmitted ? "bg-amber-500" : "bg-emerald-500"
+            isFailure ? "bg-rose-500" : isNotSubmitted || isUnavailable ? "bg-amber-500" : "bg-emerald-500"
           }`}
         >
-          {isFailure ? <CircleX className="h-7 w-7" aria-hidden="true" /> : isNotSubmitted ? <CircleAlert className="h-7 w-7" aria-hidden="true" /> : <Check className="h-7 w-7" strokeWidth={3} aria-hidden="true" />}
+          {isFailure ? <CircleX className="h-7 w-7" aria-hidden="true" /> : isNotSubmitted || isUnavailable ? <CircleAlert className="h-7 w-7" aria-hidden="true" /> : <Check className="h-7 w-7" strokeWidth={3} aria-hidden="true" />}
         </span>
         <h2 className="mt-4 text-xl font-bold text-[#1B365D] sm:text-2xl">{content.title}</h2>
         <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-slate-600">{content.body}</p>
@@ -135,6 +140,15 @@ export default function SubmissionConfirmation({
                 </button>
               )}
             </>
+          )}
+          {isUnavailable && onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-700 shadow-sm transition hover:bg-slate-50"
+            >
+              Back to application
+            </button>
           )}
           {isNotSubmitted && (
             <Link

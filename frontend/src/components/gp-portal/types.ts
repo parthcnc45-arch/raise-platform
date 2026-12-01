@@ -57,7 +57,7 @@ export type PortfolioCompany = {
 export type FinalSubmissionData = {
   publishOption: "" | "Yes" | "No";
   companyLogoName: string;
-  // Local browser preview URLs (blob:), never persisted in the saved draft
+  // Local browser preview URLs (blob:); they stay in memory for the current page session.
   companyLogoUrl?: string;
   headshotName: string;
   headshotUrl?: string;

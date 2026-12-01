@@ -14,7 +14,7 @@ const PORTAL_OVERVIEW_PATH = "/gp-application/overview";
 const tips = [
   { icon: Mail, title: "Use your personal email link", detail: "Open the link from your RAISE application email. No password is required." },
   { icon: ShieldCheck, title: "Your firm access is checked", detail: "Your link is checked before your firm’s application opens." },
-  { icon: RotateCw, title: "Resume your saved application", detail: "Return to the same application to continue your work." },
+  { icon: RotateCw, title: "Open your application", detail: "Your link gives you access to your firm's GP portal." },
   { icon: LockKeyhole, title: "Protected access requests", detail: "Repeated verification attempts may be temporarily restricted." },
 ];
 

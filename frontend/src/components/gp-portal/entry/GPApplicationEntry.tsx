@@ -53,7 +53,7 @@ const EMAIL_REQUEST_ERROR = {
 
 const BENEFITS = [
   { icon: Check, title: "One application per firm", text: "Work together without duplicate submissions." },
-  { icon: RotateCw, title: "Save and return", text: "Continue your application using your email link." },
+  { icon: RotateCw, title: "Return to the portal", text: "Use your email link to access your firm's application." },
   { icon: Mail, title: "No password to remember", text: "Get an application access link by email." },
 ];
 
@@ -271,7 +271,7 @@ export default function GPApplicationEntry({ initialMode }: { initialMode: Appli
                 </span>
               </h1>
               <p className="max-w-none text-sm text-[#516e79] min-[681px]:max-w-[345px]">
-                Begin your fund application or continue where you left off. Your information stays linked to your firm.
+                Request an email link to open your firm’s application.
               </p>
             </div>
             <div className="relative z-[1] mt-[49px] hidden gap-3 min-[681px]:grid">

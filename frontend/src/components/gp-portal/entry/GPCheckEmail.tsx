@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Check, LockKeyhole, Mail, RotateCw } from "lucide-react";
+import { LockKeyhole, Mail, RotateCw } from "lucide-react";
 import Button from "@/components/ui/Button";
 import { apiClient } from "@/utils/apiClient";
 import GPEntryHeader from "./GPEntryHeader";
@@ -11,11 +11,10 @@ import { getDeliveryFailure, getEmailRequestSnapshot, readEmailRequest } from ".
 const steps = [
   ["Find the RAISE application email", "Check your inbox. If needed, check your spam or promotions folder."],
   ["Open your personal sign-in link", "No password is required."],
-  ["Continue your application", "You'll return to your firm's application with saved progress."],
+  ["Open your application", "Your link takes you to your firm's GP portal."],
 ] as const;
 
 const tips = [
-  { icon: Check, title: "Keep your place", text: "You can return to your application later and continue from your saved progress." },
   { icon: LockKeyhole, title: "Your firm stays protected", text: "Access to an existing firm's application is restricted to authorized users." },
   { icon: Mail, title: "Only your application link", text: "Use the link sent to your approved email address. Keep it private." },
 ];

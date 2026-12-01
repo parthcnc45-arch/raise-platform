@@ -9,32 +9,9 @@ import ResumeUpdate, { type DatabasePermission, type ResumeProgress } from "@/co
 type SubmissionStatus = { submitted: boolean; reference: string | null; optedIn: boolean | null };
 type Loaded = { status: SubmissionStatus } | { error: string };
 
-type DraftSummary = { exists: boolean; publishOption: "" | "Yes" | "No"; permissionsComplete: boolean };
-
-// Reads the draft that the application form saves in this browser ("Save for Later"). Nothing is written here.
-const readDraftSummary = (): DraftSummary => {
-  const empty: DraftSummary = { exists: false, publishOption: "", permissionsComplete: false };
-  if (typeof window === "undefined") return empty;
-  try {
-    const saved = window.localStorage.getItem("gp_app_draft");
-    if (!saved) return empty;
-    const parsed = JSON.parse(saved);
-    const final = parsed?.finalSubmission ?? {};
-    return {
-      exists: true,
-      publishOption: final.publishOption === "Yes" || final.publishOption === "No" ? final.publishOption : "",
-      permissionsComplete: Boolean(final.shareDeck) && Boolean(final.allowPerformance),
-    };
-  } catch {
-    return empty;
-  }
-};
-
-// Resume & Update Application (GP-16). It only uses what already exists: the signed-in application, the submission
-// status from the server, and the draft saved in this browser.
+// Resume & Update Application (GP-16). Only submission status is loaded; form answers are not persisted.
 export default function ResumeUpdatePage() {
   const { application } = useGPPortal();
-  const [draft] = useState<DraftSummary>(readDraftSummary);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -79,12 +56,11 @@ export default function ResumeUpdatePage() {
   }
 
   const { status } = loaded;
-  const progress: ResumeProgress = status.submitted ? "submitted" : draft.exists ? "inProgress" : "notStarted";
+  const progress: ResumeProgress = status.submitted ? "submitted" : "notStarted";
 
-  // After submitting, the server's answer is the truth; before that, the draft shows the choice made so far.
   const databasePermission: DatabasePermission = status.submitted
     ? status.optedIn === true ? "optedIn" : status.optedIn === false ? "optedOut" : "notChosen"
-    : draft.publishOption === "Yes" ? "optedIn" : draft.publishOption === "No" ? "optedOut" : "notChosen";
+    : "notChosen";
 
   return (
     <ResumeUpdate
@@ -92,7 +68,6 @@ export default function ResumeUpdatePage() {
       eventName={application ? getEventName(application) : ""}
       firmName={application?.company || ""}
       databasePermission={databasePermission}
-      permissionsIncomplete={!status.submitted && draft.publishOption === "Yes" && !draft.permissionsComplete}
       reference={status.reference}
     />
   );

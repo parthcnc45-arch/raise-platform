@@ -108,9 +108,8 @@ export default function ProfilePreviewStep({
           PROFILE REVIEW
         </h1>
         <p className="mt-3 rounded-xl border border-[#cfe3e8] bg-[#ebf6f8] px-4 py-3 text-xs leading-relaxed text-[#315868]">
-          Review your profile below. To make changes hit the Back button.{" "}
-          <strong>If you like it, hit Submit Profile.</strong> Remember you can return at any time and make further
-          edits using the link emailed to you previously.
+          Review your profile below. Select Back to edit your answers while the form is open.
+          Submission is currently unavailable.
         </p>
       </div>
 
