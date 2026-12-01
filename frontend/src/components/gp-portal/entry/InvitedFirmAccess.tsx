@@ -2,8 +2,9 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowRight, Check, LoaderCircle, LockKeyhole, TriangleAlert } from "lucide-react";
-import { INVITATION_VERIFICATION_REQUIRED, verifyApplicationLink, verifyInvitation, type AccessResult, type InvitationDetails } from "../verifyApplicationLink";
+import { checkLinkSession, inspectApplicationLink, INVITATION_VERIFICATION_REQUIRED, MAGIC_LINK_USED, redeemApplicationLink, type AccessResult, type InvitationDetails } from "../verifyApplicationLink";
 import GPEntryHeader from "./GPEntryHeader";
 
 const steps = [
@@ -42,6 +43,8 @@ function Notice({ tone, title, children }: { tone: keyof typeof notices; title: 
 type View =
   | { name: "loading" }
   | { name: "invited"; invitation?: InvitationDetails }
+  | { name: "confirm"; invitation?: InvitationDetails }
+  | { name: "used" }
   | { name: "mismatch" }
   | { name: "locked" }
   | { name: "rateLimited" }
@@ -55,6 +58,7 @@ function toView(result: AccessResult): View {
   if (result.code === INVITATION_VERIFICATION_REQUIRED) return { name: "invited", invitation: result.invitation };
   if (result.code === "INVITATION_EMAIL_MISMATCH") return { name: "mismatch" };
   if (result.code === "INVITATION_LOCKED") return { name: "locked" };
+  if (result.code === MAGIC_LINK_USED) return { name: "used" };
   if (result.status === 429) return { name: "rateLimited" };
   if (result.status === 410) return { name: "expired" };
   if (result.status === 403 || result.code === "INVITATION_UNAVAILABLE") return { name: "unavailable" };
@@ -63,11 +67,14 @@ function toView(result: AccessResult): View {
 
 const heading = "mb-2.5 text-2xl font-[650] leading-[1.2] tracking-[-0.9px] min-[681px]:text-[27px]";
 const lead = "mb-[22px] max-w-[500px] text-[13px] text-[#667b85]";
+// Clean portal route. The invitation token never appears in portal URLs; the session cookie authenticates.
+const PORTAL_OVERVIEW_PATH = "/gp-application/overview";
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Page opened from the invitation email sent to a firm user (collaborator). The first time the link is used,
 // the person confirms the invited email address; then the shared application opens.
 export default function InvitedFirmAccess({ token }: { token: string }) {
+  const router = useRouter();
   const [view, setView] = useState<View>({ name: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [email, setEmail] = useState("");
@@ -84,7 +91,7 @@ export default function InvitedFirmAccess({ token }: { token: string }) {
     setFieldError("");
     setBusy(true);
     try {
-      const result = await verifyInvitation(token, value, new AbortController().signal);
+      const result = await redeemApplicationLink(token, new AbortController().signal, value);
       const next = toView(result);
       if (next.name === "error") setFieldError(next.message);
       else setView(next);
@@ -95,23 +102,45 @@ export default function InvitedFirmAccess({ token }: { token: string }) {
     }
   };
 
+  // Opening the page never uses the link up: it reads the session and the link status only. Mail scanners and
+  // link previews cannot consume an invitation; signing in needs the email form or the confirm button.
   useEffect(() => {
     const controller = new AbortController();
-    verifyApplicationLink(token, controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted) {
-          const next = toView(result);
-          if (next.name === "invited") setFirmName(next.invitation?.firmName || "");
-          setView(next);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setView({ name: "error", message: "We could not reach the verification service. Check your connection and try again." });
-        }
-      });
+    const { signal } = controller;
+    (async () => {
+      const existing = await checkLinkSession(token, signal);
+      if (signal.aborted) return;
+      if (existing.ok) return setView(toView(existing));
+
+      const status = await inspectApplicationLink(token, signal);
+      if (signal.aborted) return;
+      if (!status.ok) return setView(toView(status));
+      if (status.invitation?.firmName) setFirmName(status.invitation.firmName);
+      setView(status.requiresEmail ? { name: "invited", invitation: status.invitation } : { name: "confirm", invitation: status.invitation });
+    })().catch(() => {
+      if (!signal.aborted) {
+        setView({ name: "error", message: "We could not reach the verification service. Check your connection and try again." });
+      }
+    });
     return () => controller.abort();
   }, [token, attempt]);
+
+  // Once signed in, leave the token URL: the portal runs on the session cookie alone.
+  useEffect(() => {
+    if (view.name === "accepted") router.replace(PORTAL_OVERVIEW_PATH);
+  }, [view.name, router]);
+
+  const confirmSignIn = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      setView(toView(await redeemApplicationLink(token, new AbortController().signal)));
+    } catch {
+      setView({ name: "error", message: "We could not reach the verification service. Check your connection and try again." });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <>
@@ -197,6 +226,30 @@ export default function InvitedFirmAccess({ token }: { token: string }) {
               </form>
             )}
 
+            {view.name === "confirm" && (
+              <div>
+                <h2 className={heading}>You have been invited to collaborate</h2>
+                <p className={lead}>
+                  Your invitation{view.invitation?.firmName ? ` for ${view.invitation.firmName}` : ""} is valid. Select the button to sign in. For your security, this link works only once.
+                </p>
+                <div className="flex flex-wrap gap-3">
+                  <button type="button" disabled={busy} onClick={confirmSignIn} className={primary}>{busy ? "Signing in…" : "Sign in to application"}</button>
+                  <Link href="/gp-portal" className={secondary}>Back to application entry</Link>
+                </div>
+              </div>
+            )}
+
+            {view.name === "used" && (
+              <div>
+                <h2 className={heading}>This link was already used</h2>
+                <p className={lead}>For your security, a sign-in link works only once. Request another sign-in link to continue.</p>
+                <div className="mb-[22px]">
+                  <Notice tone="warning" title="Access not granted">No application information has been shared.</Notice>
+                </div>
+                <Link href="/gp-portal?mode=return" className={primary}>Request another email link</Link>
+              </div>
+            )}
+
             {view.name === "mismatch" && (
               <div>
                 <h2 className={heading}>The invitation does not match this email</h2>
@@ -245,7 +298,7 @@ export default function InvitedFirmAccess({ token }: { token: string }) {
                   <div className="min-w-0 p-4"><dt className="text-[10px] font-bold uppercase text-[#657d88]">Firm</dt><dd className="mt-2 break-words text-xs font-semibold">{view.firmName || "Your firm"}</dd></div>
                   <div className="p-4"><dt className="text-[10px] font-bold uppercase text-[#657d88]">Access</dt><dd className="mt-2 text-xs font-semibold">Invited Firm User · Verified</dd></div>
                 </dl>
-                <Link href={`/gp-application/overview/${encodeURIComponent(token)}`} className={primary}>
+                <Link href={PORTAL_OVERVIEW_PATH} className={primary}>
                   <Check size={14} aria-hidden="true" /> Continue to application overview <ArrowRight size={14} aria-hidden="true" />
                 </Link>
               </div>

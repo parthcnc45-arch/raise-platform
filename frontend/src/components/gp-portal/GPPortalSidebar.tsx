@@ -7,12 +7,11 @@ import { FileCheck2, LayoutDashboard, LogOut, UserRound } from "lucide-react";
 type GPPortalSidebarProps = {
   fullName: string;
   company?: string;
-  token: string;
   activePage: "overview" | "application";
   onSignOut: () => void;
 };
 
-export default function GPPortalSidebar({ fullName, company, token, activePage, onSignOut }: GPPortalSidebarProps) {
+export default function GPPortalSidebar({ fullName, company, activePage, onSignOut }: GPPortalSidebarProps) {
   return (
     <aside className="flex w-full flex-col bg-[#183656] text-white lg:min-h-screen lg:w-[260px] lg:shrink-0">
       <div className="flex items-center border-b border-white/10 px-6 py-5 lg:px-7">
@@ -28,8 +27,8 @@ export default function GPPortalSidebar({ fullName, company, token, activePage, 
         </div>
       </div>
       <nav className="flex gap-2 px-4 pb-4 lg:flex-col lg:px-3">
-        <Link href={`/gp-application/overview/${token}`} className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm ${activePage === "overview" ? "bg-white/10 font-semibold text-white" : "text-blue-100/80 hover:bg-white/5"}`}><LayoutDashboard className="h-4 w-4" /><span>Overview</span></Link>
-        <Link href={`/gp-application/form/${token}`} className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm ${activePage === "application" ? "bg-white/10 font-semibold text-white" : "text-blue-100/80 hover:bg-white/5"}`}><FileCheck2 className="h-4 w-4" /><span>My Application</span></Link>
+        <Link href={"/gp-application/overview"} className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm ${activePage === "overview" ? "bg-white/10 font-semibold text-white" : "text-blue-100/80 hover:bg-white/5"}`}><LayoutDashboard className="h-4 w-4" /><span>Overview</span></Link>
+        <Link href={"/gp-application/form"} className={`flex items-center gap-3 rounded-xl px-4 py-3 text-sm ${activePage === "application" ? "bg-white/10 font-semibold text-white" : "text-blue-100/80 hover:bg-white/5"}`}><FileCheck2 className="h-4 w-4" /><span>My Application</span></Link>
       </nav>
       <div className="mt-auto hidden p-4 lg:block">
         <button onClick={onSignOut} className="mt-4 flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs text-blue-100/75 transition hover:bg-white/10 hover:text-white"><LogOut className="h-4 w-4" /> Sign out</button>

@@ -47,15 +47,15 @@ export default function SignInForm() {
         body: JSON.stringify({ email: email.trim(), password }),
       });
 
-      let data: any = {};
+      let data: { token?: string; user?: unknown; message?: string; data?: { token?: string; user?: unknown } } = {};
       try {
         data = await response.json();
       } catch {
         data = { message: `Server error (${response.status})` };
       }
 
-      if (response.ok && (data.token || data.data?.token)) {
-        const token = data.token || data.data?.token;
+      const token = data.token || data.data?.token;
+      if (response.ok && token) {
         localStorage.setItem("token", token);
         if (data.data?.user || data.user) {
           localStorage.setItem("user", JSON.stringify(data.data?.user || data.user));
@@ -64,7 +64,7 @@ export default function SignInForm() {
       } else {
         setApiError(data.message || "Invalid email or password");
       }
-    } catch (error) {
+    } catch {
       setApiError("Network error or server unreachable. Please check backend.");
     } finally {
       setLoading(false);

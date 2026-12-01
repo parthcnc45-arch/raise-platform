@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { FileText, LayoutDashboard, LogIn, PencilLine, Users } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useGPPortal } from "./GPPortalContext";
 import { WIZARD_STEPS } from "./wizardSteps";
 
 const navItems = [
@@ -21,7 +20,6 @@ const label = "text-[10px] font-extrabold uppercase tracking-[1.1px] text-slate-
 const item = "rounded-[7px] px-[11px] py-2.5 text-xs leading-[18px] text-slate-600";
 
 export default function GPOverviewSidebar() {
-  const { token } = useGPPortal();
   const pathname = usePathname();
   const stepParam = Number(useSearchParams().get("step"));
   const currentStep = Number.isInteger(stepParam) && stepParam >= 1 && stepParam <= 5 ? stepParam - 1 : 0;
@@ -36,7 +34,7 @@ export default function GPOverviewSidebar() {
             return (
               <li key={name}>
                 <Link
-                  href={`${href}/${token}`}
+                  href={href}
                   aria-current={active ? "page" : undefined}
                   className={`flex items-center gap-2.5 ${item} transition ${active ? "bg-[#ebf6f8] font-bold text-[#116076]" : "hover:bg-slate-50 hover:text-[#116076]"}`}
                 >
@@ -50,7 +48,7 @@ export default function GPOverviewSidebar() {
                       return (
                         <li key={step}>
                           <Link
-                            href={`${href}/${token}?step=${index + 1}`}
+                            href={`${href}?step=${index + 1}`}
                             scroll={false}
                             aria-current={current ? "step" : undefined}
                             className={`flex items-center gap-2 rounded-[7px] px-2 py-1.5 text-[11px] leading-4 transition ${current ? "bg-[#ebf6f8] font-bold text-[#116076]" : "text-slate-500 hover:bg-slate-50 hover:text-[#116076]"}`}
@@ -84,7 +82,7 @@ export default function GPOverviewSidebar() {
             return (
               <li key={name}>
                 <Link
-                  href={`${href}/${token}`}
+                  href={href}
                   aria-current={active ? "page" : undefined}
                   className={`flex items-center gap-2.5 ${item} transition ${active ? "bg-[#ebf6f8] font-bold text-[#116076]" : "hover:bg-slate-50 hover:text-[#116076]"}`}
                 >

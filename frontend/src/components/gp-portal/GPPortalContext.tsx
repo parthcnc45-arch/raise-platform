@@ -4,7 +4,6 @@ import React, { createContext, useContext } from "react";
 import type { GPApplication } from "./types";
 
 export interface GPPortalContextType {
-  token: string;
   email: string;
   application: GPApplication | null;
   setApplication: React.Dispatch<React.SetStateAction<GPApplication | null>>;

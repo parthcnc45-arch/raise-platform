@@ -19,6 +19,28 @@ type GPApplicationWizardProps = {
   onGoDashboard: () => void;
 };
 
+type SavedDraft = {
+  values?: Record<string, string>;
+  trackRecord?: Partial<TrackRecordData>;
+  portfolioCompanies?: PortfolioCompany[];
+  finalSubmission?: Partial<FinalSubmissionData>;
+};
+
+// Reads the draft saved with "Save for later". The wizard only renders in the browser (the portal layout waits for the
+// signed-in session first), so localStorage is available when the state is created.
+const readSavedDraft = (): SavedDraft => {
+  if (typeof window === "undefined") return {};
+  try {
+    const saved = localStorage.getItem("gp_app_draft");
+    if (!saved) return {};
+    const parsed = JSON.parse(saved);
+    // Older drafts only stored the flat page 1-2 values
+    return parsed.values ? parsed : { values: parsed };
+  } catch {
+    return {};
+  }
+};
+
 export default function GPApplicationWizard({
   applicantName,
   company,
@@ -34,7 +56,9 @@ export default function GPApplicationWizard({
   const currentStep = Number.isInteger(stepParam) && stepParam >= 1 && stepParam <= 5 ? stepParam - 1 : 0;
   const goToStep = (step: number) => router.push(`${pathname}?step=${step + 1}`, { scroll: false });
 
-  const [values, setValues] = useState<Record<string, string>>({
+  const [draft] = useState<SavedDraft>(readSavedDraft);
+
+  const [values, setValues] = useState<Record<string, string>>(() => ({
     firmName: company || "",
     firstName: applicantName.split(" ")[0] || "",
     lastName: applicantName.split(" ").slice(1).join(" "),
@@ -79,7 +103,8 @@ export default function GPApplicationWizard({
     serviceCompliance: "",
     serviceInsurance: "",
     hasCfo: "",
-  });
+    ...draft.values,
+  }));
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitted, setSubmitted] = useState(false);
@@ -101,21 +126,6 @@ export default function GPApplicationWizard({
     }
   }, [currentStep]);
 
-  // A page can be opened from the sidebar menu or the address bar, so make sure every earlier page is complete.
-  // If one is not, go back to the first incomplete page and show its errors.
-  useEffect(() => {
-    for (let step = 0; step < currentStep; step += 1) {
-      const stepErrors = collectErrors(step);
-      if (Object.keys(stepErrors).length > 0) {
-        guardErrors.current = { step, errors: stepErrors };
-        // replace (not push) so the Back button does not return to the page that was opened too early
-        router.replace(`${pathname}?step=${step + 1}`, { scroll: false });
-        return;
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentStep]);
-
   // After a failed validation, scroll the first error message into view
   useEffect(() => {
     if (errorScrollTick === 0) return;
@@ -128,40 +138,24 @@ export default function GPApplicationWizard({
     numberOfFunds: "",
     funds: Array.from({ length: 10 }, (_, i) => emptyFund(`fund-${i}`)),
     supplementalInfo: "",
+    ...draft.trackRecord,
   }));
 
   const [portfolioCompanies, setPortfolioCompanies] = useState<PortfolioCompany[]>(() =>
-    Array.from({ length: 3 }, (_, i) => emptyPortfolioCompany(`portfolio-${i}`))
+    Array.isArray(draft.portfolioCompanies) && draft.portfolioCompanies.length === 3
+      ? draft.portfolioCompanies
+      : Array.from({ length: 3 }, (_, i) => emptyPortfolioCompany(`portfolio-${i}`))
   );
 
-  const [finalSubmission, setFinalSubmission] = useState<FinalSubmissionData>({
+  const [finalSubmission, setFinalSubmission] = useState<FinalSubmissionData>(() => ({
     publishOption: "Yes",
     companyLogoName: "",
     headshotName: "",
     headline: "",
     executiveSummary: "",
     shareDeck: "",
-  });
-
-  useEffect(() => {
-    // Attempt to load saved draft from localStorage
-    const saved = localStorage.getItem("gp_app_draft");
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        // Older drafts only stored the flat page 1-2 values
-        const draft = parsed.values ? parsed : { values: parsed };
-        if (draft.values) setValues((prev) => ({ ...prev, ...draft.values }));
-        if (draft.trackRecord) setTrackRecord((prev) => ({ ...prev, ...draft.trackRecord }));
-        if (Array.isArray(draft.portfolioCompanies) && draft.portfolioCompanies.length === 3) {
-          setPortfolioCompanies(draft.portfolioCompanies);
-        }
-        if (draft.finalSubmission) setFinalSubmission((prev) => ({ ...prev, ...draft.finalSubmission }));
-      } catch {
-        // ignore
-      }
-    }
-  }, []);
+    ...draft.finalSubmission,
+  }));
 
   const updateValue = (name: string, value: string) => {
     setValues((current) => ({ ...current, [name]: value }));
@@ -277,6 +271,21 @@ export default function GPApplicationWizard({
     }
     return nextErrors;
   };
+
+  // A page can be opened from the sidebar menu or the address bar, so make sure every earlier page is complete.
+  // If one is not, go back to the first incomplete page and show its errors.
+  useEffect(() => {
+    for (let step = 0; step < currentStep; step += 1) {
+      const stepErrors = collectErrors(step);
+      if (Object.keys(stepErrors).length > 0) {
+        guardErrors.current = { step, errors: stepErrors };
+        // replace (not push) so the Back button does not return to the page that was opened too early
+        router.replace(`${pathname}?step=${step + 1}`, { scroll: false });
+        return;
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentStep]);
 
   const validateStep = () => {
     const nextErrors = collectErrors(currentStep);

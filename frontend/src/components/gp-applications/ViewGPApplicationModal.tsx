@@ -4,11 +4,12 @@ import React from "react";
 import Modal from "@/components/ui/Modal";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
+import type { AdminGPApplication } from "./types";
 
 interface ViewGPApplicationModalProps {
   isOpen: boolean;
   onClose: () => void;
-  application: any;
+  application: AdminGPApplication | null;
 }
 
 export default function ViewGPApplicationModal({
@@ -18,7 +19,7 @@ export default function ViewGPApplicationModal({
 }: ViewGPApplicationModalProps) {
   if (!application) return null;
 
-  const formatDate = (dateString: string) => {
+  const formatDate = (dateString?: string) => {
     if (!dateString) return "-";
     try {
       const date = new Date(dateString);
@@ -34,7 +35,7 @@ export default function ViewGPApplicationModal({
     }
   };
 
-  const formatStatus = (status: string) => {
+  const formatStatus = (status?: string) => {
     switch (status?.toLowerCase()) {
       case "pending":
         return "Pending";
@@ -49,7 +50,7 @@ export default function ViewGPApplicationModal({
     }
   };
 
-  const getStatusVariant = (status: string): "warning" | "success" | "danger" | "primary" => {
+  const getStatusVariant = (status?: string): "warning" | "success" | "danger" | "primary" => {
     switch (status?.toLowerCase()) {
       case "pending":
         return "warning";

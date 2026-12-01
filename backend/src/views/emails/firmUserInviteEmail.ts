@@ -13,7 +13,7 @@ export const getFirmUserInviteEmailTemplate = (
   const inviter = ownerName?.trim() || 'A colleague';
   const expiry = /\/v1\.(\d{13})\.[0-9a-f]{64}$/.exec(magicLink);
   const linkValidity = expiry
-    ? `This sign-in link expires on ${new Date(Number(expiry[1])).toUTCString()}. You can request a new link from the GP portal after that.`
+    ? `This sign-in link can be used once and expires in 10 minutes (at ${new Date(Number(expiry[1])).toUTCString()}). You can request a new link from the GP portal after that.`
     : 'If this sign-in link expires, request a new link from the GP portal.';
   const subject = `You have been added to the ${firm} ${event} GP application`;
 

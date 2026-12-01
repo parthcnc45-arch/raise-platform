@@ -2,11 +2,15 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowRight, Check, CircleCheck, CircleAlert, CircleX, LoaderCircle, Mail, RotateCw, ShieldCheck, LockKeyhole, TriangleAlert } from "lucide-react";
-import { verifyApplicationLink, type AccessResult } from "../verifyApplicationLink";
+import { checkLinkSession, inspectApplicationLink, MAGIC_LINK_USED, redeemApplicationLink, type AccessResult } from "../verifyApplicationLink";
 import GPEntryHeader from "./GPEntryHeader";
 import InvitedFirmAccess from "./InvitedFirmAccess";
 import { CHECK_EMAIL_PATH, rememberEmailRequest } from "./emailRequest";
+
+// Clean portal route. The sign-in token never appears in portal URLs; the session cookie authenticates.
+const PORTAL_OVERVIEW_PATH = "/gp-application/overview";
 
 const tips = [
   { icon: Mail, title: "Use your personal email link", detail: "Open the link from your RAISE application email. No password is required." },
@@ -15,8 +19,8 @@ const tips = [
   { icon: LockKeyhole, title: "Protected access requests", detail: "Repeated verification attempts may be temporarily restricted." },
 ];
 
-function getHeading(result: AccessResult | null) {
-  if (!result) return "Verifying your link";
+function getHeading(result: AccessResult | null, ready: boolean) {
+  if (!result) return ready ? "Confirm your sign-in" : "Checking your link";
   if (result.ok) return result.returning ? "Welcome back" : "You're signed in";
   if (result.status === 429) return "Too many attempts";
   return "Unable to verify your link";
@@ -25,9 +29,15 @@ function getHeading(result: AccessResult | null) {
 const primary = "inline-flex items-center justify-center gap-2 rounded-[7px] bg-[#215f74] px-4 py-3 text-xs font-bold text-white hover:bg-[#174d60]";
 const secondary = "inline-flex items-center justify-center rounded-[7px] border border-[#bdd4da] bg-white px-4 py-3 text-xs font-semibold text-[#215f74] hover:bg-[#f2f8f9]";
 
-type AccessProblem = { kind: "expired" | "invalid" } | { kind: "service"; retry: () => void };
+type AccessProblem = { kind: "expired" | "invalid" | "used" } | { kind: "service"; retry: () => void };
 
 const problemCopy = {
+  used: {
+    eyebrow: "Application access help",
+    heading: "This link was already used",
+    summary: "For your security, a sign-in link works only once. Request another sign-in email to return to your application.",
+    detail: "Your application information has not been opened.",
+  },
   invalid: {
     eyebrow: "We could not verify this link",
     heading: "This link does not work",
@@ -51,7 +61,7 @@ const problemCopy = {
 function AccessProblemPanel({ problem }: { problem: AccessProblem }) {
   const serviceDown = problem.kind === "service";
   const copy = problemCopy[problem.kind];
-  const isError = problem.kind !== "expired";
+  const isError = problem.kind !== "expired" && problem.kind !== "used";
   const Icon = isError ? CircleX : TriangleAlert;
   const actionStyle = "inline-flex min-h-[46px] items-center justify-center rounded-[7px] bg-[#2d9ab7] px-[18px] text-xs font-bold text-white hover:bg-[#258399]";
   return (
@@ -86,59 +96,71 @@ function AccessProblemPanel({ problem }: { problem: AccessProblem }) {
 }
 
 export default function MagicLinkAccess({ token }: { token: string }) {
+  const router = useRouter();
   const [result, setResult] = useState<AccessResult | null>(null);
+  // "ready": the link is valid and waiting for the person to confirm. Nothing has been consumed yet.
+  const [ready, setReady] = useState(false);
+  const [member, setMember] = useState(false);
+  const [redeeming, setRedeeming] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
+  // Opening the page never uses the link up: it only reads the current session and the link status, so mail
+  // scanners and link previews that load this page cannot consume it. Redemption needs the confirm button.
   useEffect(() => {
     const controller = new AbortController();
-    verifyApplicationLink(token, controller.signal).then((access) => {
-      if (!controller.signal.aborted) setResult(access);
-    }).catch(() => {
-      if (!controller.signal.aborted) {
+    const { signal } = controller;
+    (async () => {
+      const existing = await checkLinkSession(token, signal);
+      if (signal.aborted) return;
+      if (existing.ok) return setResult(existing);
+
+      const status = await inspectApplicationLink(token, signal);
+      if (signal.aborted) return;
+      if (!status.ok) return setResult(status);
+      if (status.kind === "member") return setMember(true);
+      setReady(true);
+    })().catch(() => {
+      if (!signal.aborted) {
         setResult({ ok: false, status: 0, message: "We could not reach the verification service. Check your connection and try again." });
       }
     });
     return () => controller.abort();
   }, [token, attempt]);
 
+  // Once signed in, leave the token URL: the portal runs on the session cookie alone.
   useEffect(() => {
-    if (!result?.ok || typeof result.expiresInMs !== "number") return;
-    const delay = Math.min(result.expiresInMs, 2_147_483_647);
-    const due = Date.now() + delay;
-    const recheck = () => {
-      setResult(null);
-      setAttempt((previous) => previous + 1);
-    };
-    const onResume = () => {
-      if (!document.hidden && Date.now() >= due) recheck();
-    };
-    const timer = window.setTimeout(recheck, delay);
-    document.addEventListener("visibilitychange", onResume);
-    window.addEventListener("pageshow", onResume);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onResume);
-      window.removeEventListener("pageshow", onResume);
-    };
-  }, [result]);
+    if (result?.ok) router.replace(PORTAL_OVERVIEW_PATH);
+  }, [result, router]);
+
+  const confirm = async () => {
+    if (redeeming) return;
+    setRedeeming(true);
+    try {
+      setResult(await redeemApplicationLink(token, new AbortController().signal));
+    } catch {
+      setResult({ ok: false, status: 0, message: "We could not reach the verification service. Check your connection and try again." });
+    } finally {
+      setRedeeming(false);
+      setReady(false);
+    }
+  };
 
   const retry = () => {
     setResult(null);
+    setReady(false);
     setAttempt((previous) => previous + 1);
   };
 
   // Firm users (collaborators) open an invitation link: show the invitation screens instead of the sign-in ones.
   // Older invitation emails used this page, so firm users are still shown the invitation screens here.
-  if (
-    (result?.ok && result.application.viewerRole === "collaborator") ||
-    (result && !result.ok && result.code === "INVITATION_UNAVAILABLE")
-  ) {
+  if (member || (result && !result.ok && result.code === "INVITATION_UNAVAILABLE")) {
     return <InvitedFirmAccess token={token} />;
   }
 
   let problem: AccessProblem | undefined;
   if (result && !result.ok) {
     if (result.status === 0 || result.status >= 500) problem = { kind: "service", retry };
+    else if (result.code === MAGIC_LINK_USED) problem = { kind: "used" };
     else if (result.status === 403 || result.status === 410) problem = { kind: result.status === 410 ? "expired" : "invalid" };
   }
 
@@ -159,10 +181,20 @@ export default function MagicLinkAccess({ token }: { token: string }) {
                 {result?.ok ? "Application access confirmed" : "Application access"}
               </p>
               <div className="my-5 flex size-[60px] items-center justify-center rounded-[16px] border border-current/15 bg-current/5" style={{ color: result?.ok ? "#278154" : "#296477" }}>
-                {!result ? <LoaderCircle className="animate-spin" /> : result.ok ? <CircleCheck size={34} /> : <CircleAlert size={34} />}
+                {!result ? (ready ? <ShieldCheck size={34} /> : <LoaderCircle className="animate-spin" />) : result.ok ? <CircleCheck size={34} /> : <CircleAlert size={34} />}
               </div>
-              <h1 className="mb-2.5 text-2xl font-[650] leading-[1.2] tracking-[-0.9px] min-[681px]:text-[27px]">{getHeading(result)}</h1>
-              {!result && <p className="mt-3 text-sm text-[#5d747e]">Checking your personal link and opening a secure session.</p>}
+              <h1 className="mb-2.5 text-2xl font-[650] leading-[1.2] tracking-[-0.9px] min-[681px]:text-[27px]">{getHeading(result, ready)}</h1>
+              {!result && !ready && <p className="mt-3 text-sm text-[#5d747e]">Checking your personal link. This does not sign you in yet.</p>}
+              {!result && ready && (
+                <>
+                  <p className="mt-3 text-sm leading-6 text-[#5d747e]">Your personal link is valid. Select the button to sign in and open your firm’s RAISE application. For your security, this link works only once.</p>
+                  <div className="mt-6 flex flex-wrap gap-3">
+                    <button type="button" onClick={confirm} disabled={redeeming} className={`${primary} disabled:cursor-not-allowed disabled:opacity-70`}>
+                      {redeeming ? "Signing in…" : "Sign in to application"} <ArrowRight size={14} />
+                    </button>
+                  </div>
+                </>
+              )}
               {result?.ok && (
                 <>
                   <p className="mt-3 text-sm leading-6 text-[#5d747e]">Your personal link has been verified. Your firm’s RAISE application is ready to open.</p>
@@ -175,7 +207,7 @@ export default function MagicLinkAccess({ token }: { token: string }) {
                     <div className="p-4"><dt className="text-[10px] font-bold uppercase text-[#657d88]">What’s next?</dt><dd className="mt-2 text-xs font-semibold">{result.returning ? "Resume your application" : "Begin completing application"}</dd></div>
                   </dl>
                   <div className="mt-6 flex flex-wrap gap-3">
-                    <Link href={`/gp-application/overview/${encodeURIComponent(token)}`} className={primary}>Continue to application <ArrowRight size={14} /></Link>
+                    <Link href={PORTAL_OVERVIEW_PATH} className={primary}>Continue to application <ArrowRight size={14} /></Link>
                     <Link href={CHECK_EMAIL_PATH} className={secondary} onClick={() => {
                       if (result.application.email) rememberEmailRequest({ email: result.application.email, applicationId: result.application.id, mode: result.returning ? "return" : "new" });
                     }}>Back to email instructions</Link>

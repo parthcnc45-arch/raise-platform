@@ -8,10 +8,11 @@ import Button from "@/components/ui/Button";
 import Toast from "@/components/ui/Toast";
 import { apiClient } from "@/utils/apiClient";
 import { Plus } from "lucide-react";
+import type { EventOption } from "./types";
 
 export default function CreateGPApplicationModal() {
   const [isOpen, setIsOpen] = useState(false);
-  const [events, setEvents] = useState<any[]>([]);
+  const [events, setEvents] = useState<EventOption[]>([]);
 
   const [formData, setFormData] = useState({
     firstName: "",
@@ -24,12 +25,16 @@ export default function CreateGPApplicationModal() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toast, setToast] = useState<{ id: number; message: string; type: "success" | "error" } | null>(null);
 
-  useEffect(() => {
+  // Start from an empty form every time the modal is closed. Adjusting state while rendering (instead of in an effect)
+  // is the pattern React recommends for state that depends on a prop change.
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
     if (!isOpen) {
       setFormData({ firstName: "", lastName: "", email: "", company: "", event: "" });
       setErrors({});
     }
-  }, [isOpen]);
+  }
 
   useEffect(() => {
     if (isOpen) {
@@ -111,7 +116,7 @@ export default function CreateGPApplicationModal() {
       } else {
         setToast({ id: Date.now(), message: data.message || "Failed to create application", type: "error" });
       }
-    } catch (error) {
+    } catch {
       setToast({ id: Date.now(), message: "An error occurred while submitting", type: "error" });
     } finally {
       setIsSubmitting(false);

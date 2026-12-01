@@ -9,14 +9,12 @@ type GPPortalHeaderProps = {
   fullName: string;
   company?: string;
   eventName?: string;
-  token: string;
   onSignOut: () => void;
 };
 
 export default function GPPortalHeader({
   company,
   eventName,
-  token,
   onSignOut,
 }: GPPortalHeaderProps) {
   const [isFaqOpen, setIsFaqOpen] = useState(false);
@@ -31,7 +29,7 @@ export default function GPPortalHeader({
           {/* Center: RAISE Wordmark */}
           <div className="text-center">
             <Link
-              href={`/gp-application/form/${token}`}
+              href="/gp-application/form"
               aria-label="RAISE home"
               className="inline-flex items-center"
             >

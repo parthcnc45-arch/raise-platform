@@ -2,9 +2,9 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { apiClient } from "@/utils/apiClient";
-import { verifyApplicationLink } from "@/components/gp-portal/verifyApplicationLink";
+import { loadPortalSession } from "@/components/gp-portal/verifyApplicationLink";
 import GPPortalHeader from "@/components/gp-portal/GPPortalHeader";
 import GPPortalFooter from "@/components/gp-portal/GPPortalFooter";
 import type { GPApplication } from "@/components/gp-portal/types";
@@ -19,24 +19,20 @@ function LoadingView() {
   );
 }
 
-function GPPortalLayoutContent({ token, children }: { token: string; children: React.ReactNode }) {
+function GPPortalLayoutContent({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   const [application, setApplication] = useState<GPApplication | null>(null);
   const [error, setError] = useState("");
 
+  // The portal authenticates with the httpOnly session cookie only. The sign-in token is never in the URL.
   useEffect(() => {
-    if (!token) {
-      router.replace("/");
-      return;
-    }
-
     const controller = new AbortController();
     const { signal } = controller;
 
     (async () => {
       try {
-        const result = await verifyApplicationLink(token, signal);
+        const result = await loadPortalSession(signal);
         if (signal.aborted) return;
         if (result.ok) {
           setApplication(result.application);
@@ -49,7 +45,7 @@ function GPPortalLayoutContent({ token, children }: { token: string; children: R
     })();
 
     return () => controller.abort();
-  }, [token, router]);
+  }, []);
 
   const signOut = async () => {
     try {
@@ -66,8 +62,8 @@ function GPPortalLayoutContent({ token, children }: { token: string; children: R
         <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 text-center">
           <h1 className="text-xl font-semibold text-slate-900">Unable to open application</h1>
           <p role="alert" className="mt-2 text-sm text-slate-600">{error}</p>
-          <Link href="/gp-portal" className="mt-5 inline-block text-sm font-semibold text-blue-600 hover:underline">
-            Return to GP Portal
+          <Link href="/gp-portal?mode=return" className="mt-5 inline-block text-sm font-semibold text-blue-600 hover:underline">
+            Request a new sign-in link
           </Link>
         </div>
       </div>
@@ -91,7 +87,6 @@ function GPPortalLayoutContent({ token, children }: { token: string; children: R
   return (
     <GPPortalProvider
       value={{
-        token,
         email,
         application,
         setApplication,
@@ -104,7 +99,6 @@ function GPPortalLayoutContent({ token, children }: { token: string; children: R
           fullName={fullName}
           company={application?.company}
           eventName={getEventName(application)}
-          token={token}
           onSignOut={signOut}
         />
         <main className="w-full flex-1">
@@ -117,11 +111,9 @@ function GPPortalLayoutContent({ token, children }: { token: string; children: R
 }
 
 export default function GPPortalLayout({ children }: { children: React.ReactNode }) {
-  const { token } = useParams<{ token: string }>();
-
   return (
     <Suspense fallback={<LoadingView />}>
-      <GPPortalLayoutContent key={token} token={token}>{children}</GPPortalLayoutContent>
+      <GPPortalLayoutContent>{children}</GPPortalLayoutContent>
     </Suspense>
   );
 }

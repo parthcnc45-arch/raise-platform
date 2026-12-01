@@ -118,18 +118,11 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu }) => {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const getPageTitle = () => {
-    if (pathname === "/") return "Dashboard";
-    if (pathname.startsWith("/applications")) return "GP Applications";
-    if (pathname.startsWith("/events")) return "Events";
-    if (pathname.startsWith("/users")) return "Users Management";
-    return "Raise Platform";
-  };
-
   const handleLogout = () => {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
-    window.location.href = "/signin";
+    // Full page load on purpose: it also clears all in-memory admin state.
+    window.location.assign(new URL("/signin", window.location.origin).toString());
   };
 
   return (

@@ -5,20 +5,14 @@ import Modal from "@/components/ui/Modal";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import { apiClient } from "@/utils/apiClient";
+import type { AccessLogEntry, AdminGPApplication, GPApplicationDetails } from "./types";
 
 interface GPApplicationLinkDetailsModalProps {
   isOpen: boolean;
   onClose: () => void;
-  application: any;
+  application: AdminGPApplication | null;
 }
 
-type AccessLog = {
-  ip_address?: string;
-  browser?: string;
-  os?: string;
-  device?: string;
-  accessed_at?: string;
-};
 
 const formatDate = (value?: string | null) => {
   if (!value) return "-";
@@ -57,19 +51,27 @@ export default function GPApplicationLinkDetailsModal({
   onClose,
   application,
 }: GPApplicationLinkDetailsModalProps) {
-  const [details, setDetails] = useState<Record<string, any> | null>(null);
+  const [details, setDetails] = useState<GPApplicationDetails | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const applicationId = application?.id || application?._id;
 
+  // Start from a clean, loading state every time the modal opens for an application. Adjusting state while rendering
+  // (instead of in an effect) is the pattern React recommends for state that depends on a prop change.
+  const openFor = isOpen && applicationId ? String(applicationId) : null;
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  if (openFor !== loadedFor) {
+    setLoadedFor(openFor);
+    setDetails(null);
+    setError(null);
+    setLoading(openFor !== null);
+  }
+
   useEffect(() => {
     if (!isOpen || !applicationId) return;
 
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setDetails(null);
 
     (async () => {
       try {
@@ -103,8 +105,8 @@ export default function GPApplicationLinkDetailsModal({
     !!details?.magic_link_locked_until && new Date(details.magic_link_locked_until) <= new Date();
   const failedAttempts = lockExpired ? 0 : details?.magic_link_failed_attempts ?? 0;
 
-  const accessLogs: AccessLog[] = Array.isArray(details?.access_logs)
-    ? [...details!.access_logs].reverse()
+  const accessLogs: AccessLogEntry[] = Array.isArray(details?.access_logs)
+    ? [...details.access_logs].reverse()
     : [];
 
   return (

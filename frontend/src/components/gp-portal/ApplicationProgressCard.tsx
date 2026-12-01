@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 
 type ApplicationProgressCardProps = {
@@ -10,8 +9,6 @@ type ApplicationProgressCardProps = {
 };
 
 export default function ApplicationProgressCard({ firstName, eventName }: ApplicationProgressCardProps) {
-  const params = useParams<{ token?: string }>();
-  const token = params?.token;
   const completedSteps = 3;
   const totalSteps = 5;
   const completion = Math.round((completedSteps / totalSteps) * 100);
@@ -29,15 +26,13 @@ export default function ApplicationProgressCard({ firstName, eventName }: Applic
         <p className="mt-2 max-w-md text-sm leading-6 text-slate-500">
           Your application has been received. The RAISE team will review your information and email you when there is an update.
         </p>
-        {token ? (
-          <Link
-            href={`/gp-application/form/${token}`}
-            className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#116076] transition hover:text-[#0b4455]"
-          >
-            View application
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
-        ) : null}
+        <Link
+          href="/gp-application/form"
+          className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#116076] transition hover:text-[#0b4455]"
+        >
+          View application
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
       </div>
 
       <div className="min-w-[190px] rounded-xl border border-slate-200 bg-white p-4 shadow-sm">

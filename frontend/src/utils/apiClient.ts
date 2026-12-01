@@ -36,7 +36,8 @@ export const apiClient = async (endpoint: string, options: RequestInit = {}) => 
   if (response.status === 401 && typeof window !== 'undefined' && !cleanEndpoint.includes('/auth/login') && !isGpPortalEndpoint) {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
-    window.location.href = '/signin';
+    // Not a React component, so the router is unavailable. A full page load also clears all in-memory admin state.
+    window.location.assign(new URL('/signin', window.location.origin).toString());
   }
 
   return response;

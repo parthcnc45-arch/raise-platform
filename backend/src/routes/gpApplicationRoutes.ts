@@ -6,8 +6,8 @@ import {
   deleteGpApplication,
   updateGpApplication,
   getGpApplicationByMagicToken,
+  inspectGpMagicToken,
   resendMagicLink,
-  getStoredMagicLink,
   getGpSession,
   checkGpSessionForToken,
   logoutGpSession,
@@ -22,6 +22,8 @@ const router = express.Router();
 
 // Public routes (GP portal)
 router.post('/view/:token', magicLinkLimiter, getGpApplicationByMagicToken as any);
+// Read-only link check (never consumes the token), so scanners and previews cannot use a link up.
+router.post('/view/:token/status', magicLinkLimiter, inspectGpMagicToken as any);
 
 // GP-01: applicant requests an access link (starts a new application or continues an existing one)
 router.post('/access-link', gpAccessLinkIpLimiter, gpAccessLinkEmailLimiter, requestGpAccessLink as any);
@@ -47,6 +49,5 @@ router.get('/:id/details', getGpApplicationDetails as any);
 router.delete('/:id', deleteGpApplication as any);
 router.put('/:id', updateGpApplication as any);
 router.post('/:id/resend-magic-link', resendMagicLink as any);
-router.get('/:id/magic-link', getStoredMagicLink as any);
 
 export default router;

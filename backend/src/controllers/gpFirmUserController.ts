@@ -41,7 +41,8 @@ export const emailMemberLink = async (application: any, member: { id: string; em
 
   const update = supabase
     .from('gp_firm_members')
-    .update({ magic_token_hash: hash, magic_link_failed_attempts: 0, magic_link_locked_until: null })
+    // A fresh token is unused; clearing the session key ends sessions from the previous link (owner-initiated rotation).
+    .update({ magic_token_hash: hash, magic_token_consumed_at: null, magic_session_key: null, magic_link_failed_attempts: 0, magic_link_locked_until: null })
     .eq('id', member.id)
     .eq('application_id', application.id)
     .is('removed_at', null);
@@ -134,7 +135,8 @@ export const addFirmUser = async (req: GpSessionRequest, res: Response) => {
 
     if (!emailed) {
       // Do not leave a user who cannot sign in. The owner can add them again.
-      await supabase.from('gp_firm_members').delete().eq('id', member.id).is('magic_token_hash', null).is('removed_at', null);
+      const { error: cleanupError } = await supabase.from('gp_firm_members').delete().eq('id', member.id).is('magic_token_hash', null).is('removed_at', null);
+      if (cleanupError) console.error('Error removing a firm user whose invitation could not be sent:', cleanupError.message);
       return res.status(502).json({ success: false, message: 'The invitation email could not be sent. Please try again.' });
     }
 

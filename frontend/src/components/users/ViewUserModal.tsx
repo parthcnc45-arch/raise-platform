@@ -5,7 +5,7 @@ import Modal from "@/components/ui/Modal";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import { apiClient } from "@/utils/apiClient";
-import { Mail, CheckCircle2, Shield, Clock, User as UserIcon } from "lucide-react";
+import { Mail, CheckCircle2, Shield, Clock } from "lucide-react";
 
 interface ViewUserModalProps {
   isOpen: boolean;

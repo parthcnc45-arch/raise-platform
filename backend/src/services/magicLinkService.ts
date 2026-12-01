@@ -2,11 +2,12 @@ import crypto from 'crypto';
 import 'dotenv/config';
 
 const TOKEN_REGEX = /^(?:v1\.[0-9]{13}\.)?[0-9a-f]{64}$/;
-const configuredHours = Number(process.env.GP_MAGIC_LINK_TTL_HOURS || 24);
-const ttlMs = Math.round(configuredHours * 3_600_000);
-if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0 || Date.now() + ttlMs >= 1e13) {
-  throw new Error('GP_MAGIC_LINK_TTL_HOURS must be a positive duration within the supported timestamp range.');
-}
+// A magic link is valid for exactly 10 minutes after it is issued. The expiry is embedded in the token itself
+// (and therefore covered by its hash), so it counts from issuance, not from when the email is opened or clicked.
+// This is deliberately a fixed constant: the lifetime of the signed-in GP session is a separate setting
+// (GP_SESSION_TTL_HOURS in gpSessionMiddleware.ts) and the two must never be coupled.
+export const MAGIC_LINK_TTL_MS = 10 * 60 * 1000;
+const ttlMs = MAGIC_LINK_TTL_MS;
 
 // The database lookup authenticates the entire token, including its expiration.
 export const hashMagicToken = (token: string): string =>
@@ -29,13 +30,6 @@ export const magicLinkRemainingMs = (token: string, createdAt: string): number =
 
 export const isMagicLinkExpired = (token: string, createdAt: string): boolean =>
   magicLinkRemainingMs(token, createdAt) === 0;
-
-export const canResendMagicLink = (link: string, createdAt: string): boolean => {
-  const token = URL.canParse(link) ? new URL(link).pathname.split('/').pop() : undefined;
-  if (!token) return false;
-  const remaining = magicLinkRemainingMs(token, createdAt);
-  return remaining > 0 && remaining <= ttlMs;
-};
 
 // The magic link is always built from the configured FRONTEND_URL.
 // Request headers (Origin / Referer / Host) are never trusted for this.

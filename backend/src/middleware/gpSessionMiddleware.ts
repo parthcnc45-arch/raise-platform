@@ -5,7 +5,9 @@ import { getFrontendBaseUrl } from '../services/magicLinkService.js';
 
 export const GP_SESSION_COOKIE = 'gp_session';
 const GP_SESSION_AUDIENCE = 'gp-portal';
+// Session lifetime. Unchanged from before and completely independent of the magic link's 10-minute validity.
 const SESSION_TTL_HOURS = Number(process.env.GP_SESSION_TTL_HOURS) > 0 ? Number(process.env.GP_SESSION_TTL_HOURS) : 24;
+const SESSION_TTL_MS = SESSION_TTL_HOURS * 60 * 60 * 1000;
 
 export interface GpSessionRequest extends Request {
   gpApplication?: any;
@@ -51,24 +53,68 @@ const parseCookies = (header: string | undefined): Record<string, string> => {
   return out;
 };
 
-// `th` binds the session to the current token hash, so rotating the magic link (resend) ends old sessions.
-// For a firm user, `mid` is the member id and `th` is the member's own token hash.
-export const issueGpSession = (
+type SessionBinding = { id: string; magic_token_hash: string | null; magic_session_key?: string | null };
+
+// `th` binds the session to the row's session key. The key is set when a link is first redeemed and is only cleared
+// when an administrator or firm owner rotates the link, which ends old sessions. Links are single-use, so a
+// replacement link requested by the applicant does not touch the key and open sessions stay valid.
+// Rows without a key (sessions issued before single-use links) fall back to the token-hash prefix.
+export const getSessionBinding = (row: { magic_token_hash?: string | null; magic_session_key?: string | null } | null | undefined): string | null =>
+  row?.magic_session_key || row?.magic_token_hash?.slice(0, 16) || null;
+
+// Fails fast when the signing secret is missing, so a link is never consumed without being able to open a session.
+export const assertGpSessionConfigured = (): void => {
+  getSecret();
+};
+
+// Session lifetime in seconds, handed to the database function that creates the session together with the redemption.
+export const GP_SESSION_TTL_SECONDS = SESSION_TTL_MS / 1000;
+
+// Signs the session cookie for a session record that was created atomically with the link redemption
+// (redeem_gp_application_magic_link / redeem_gp_firm_member_magic_link). The cookie carries the record's id as `jti`.
+// The lifetime comes from GP_SESSION_TTL_HOURS only and is never derived from the magic link, so the link expiring
+// (or having been consumed) does not affect a session that already exists.
+// For a firm user, `mid` is the member id and `th` is the member's own session binding.
+export const setGpSessionCookie = (
   res: Response,
-  application: { id: string; magic_token_hash: string },
-  member?: { id: string; magic_token_hash: string }
+  sessionId: string,
+  application: SessionBinding,
+  member?: SessionBinding
 ) => {
+  const binding = getSessionBinding(member ?? application);
+  if (!binding) throw new Error('Cannot issue a session without a token binding');
+
   const sessionToken = jwt.sign(
     member
-      ? { sub: application.id, mid: member.id, th: member.magic_token_hash.slice(0, 16) }
-      : { sub: application.id, th: application.magic_token_hash.slice(0, 16) },
+      ? { sub: application.id, mid: member.id, th: binding }
+      : { sub: application.id, th: binding },
     getSecret(),
-    { audience: GP_SESSION_AUDIENCE, expiresIn: `${SESSION_TTL_HOURS}h` }
+    { audience: GP_SESSION_AUDIENCE, expiresIn: `${SESSION_TTL_HOURS}h`, jwtid: sessionId }
   );
   res.cookie(GP_SESSION_COOKIE, sessionToken, {
     ...getCookieOptions(),
-    maxAge: SESSION_TTL_HOURS * 60 * 60 * 1000,
+    maxAge: SESSION_TTL_MS,
   });
+};
+
+// Revokes the session behind the request's cookie (explicit logout). Idempotent; an invalid or already expired
+// cookie is ignored. The signature is still verified so only genuine sessions are touched.
+export const revokeGpSessionFromRequest = async (req: Request): Promise<void> => {
+  const sessionToken = parseCookies(req.headers.cookie)[GP_SESSION_COOKIE];
+  if (!sessionToken) return;
+  let decoded: jwt.JwtPayload;
+  try {
+    decoded = jwt.verify(sessionToken, getSecret(), { audience: GP_SESSION_AUDIENCE, ignoreExpiration: true }) as jwt.JwtPayload;
+  } catch {
+    return;
+  }
+  if (!decoded.jti) return;
+  const { error } = await supabase
+    .from('gp_sessions')
+    .update({ revoked_at: new Date().toISOString() })
+    .eq('id', decoded.jti)
+    .is('revoked_at', null);
+  if (error) throw error;
 };
 
 export const clearGpSession = (res: Response) => {
@@ -105,9 +151,27 @@ export const requireGpSession = async (req: GpSessionRequest, res: Response, nex
       member = data;
     }
 
-    const activeHash: string | null | undefined = decoded.mid ? member?.magic_token_hash : application?.magic_token_hash;
+    const activeBinding = getSessionBinding(decoded.mid ? member : application);
 
-    if (error || !application || !activeHash || activeHash.slice(0, 16) !== decoded.th) {
+    // Server-side session record: it must exist, belong to this application/member, not be revoked and not be expired.
+    // Only the session's own lifetime is checked. The magic link that created it is never consulted again.
+    // Cookies issued before gp_sessions existed carry no `jti` and stay valid until their own expiry.
+    let sessionActive = true;
+    if (decoded.jti) {
+      const { data: record, error: recordError } = await supabase
+        .from('gp_sessions')
+        .select('*')
+        .eq('id', decoded.jti)
+        .maybeSingle();
+      sessionActive = !recordError
+        && !!record
+        && record.application_id === decoded.sub
+        && (record.member_id ?? null) === (decoded.mid ?? null)
+        && !record.revoked_at
+        && new Date(record.expires_at).getTime() > Date.now();
+    }
+
+    if (error || !sessionActive || !application || !activeBinding || activeBinding !== decoded.th) {
       clearGpSession(res);
       res.status(401).json({ success: false, message: 'Session is no longer valid.' });
       return;

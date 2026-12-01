@@ -7,11 +7,12 @@ import Select from "@/components/ui/Select";
 import Button from "@/components/ui/Button";
 import Toast from "@/components/ui/Toast";
 import { apiClient } from "@/utils/apiClient";
+import type { AdminGPApplication, EventOption } from "./types";
 
 interface EditGPApplicationModalProps {
   isOpen: boolean;
   onClose: () => void;
-  application: any;
+  application: AdminGPApplication | null;
   onSuccess: () => void;
 }
 
@@ -21,7 +22,7 @@ export default function EditGPApplicationModal({
   application,
   onSuccess,
 }: EditGPApplicationModalProps) {
-  const [events, setEvents] = useState<any[]>([]);
+  const [events, setEvents] = useState<EventOption[]>([]);
 
   const [formData, setFormData] = useState({
     firstName: "",
@@ -35,23 +36,28 @@ export default function EditGPApplicationModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toast, setToast] = useState<{ id: number; message: string; type: "success" | "error" } | null>(null);
 
-  useEffect(() => {
-    if (isOpen && application) {
+  // Fill the form whenever the modal opens for an application. Adjusting state while rendering (instead of in an
+  // effect) is the pattern React recommends for state that depends on a prop change.
+  const openFor = isOpen ? application : null;
+  const [filledFor, setFilledFor] = useState<AdminGPApplication | null>(null);
+  if (openFor !== filledFor) {
+    setFilledFor(openFor);
+    if (openFor) {
       setFormData({
-        firstName: application.firstName || "",
-        lastName: application.lastName || "",
-        email: application.email || "",
-        company: application.company || "",
+        firstName: openFor.firstName || "",
+        lastName: openFor.lastName || "",
+        email: openFor.email || "",
+        company: openFor.company || "",
         event:
-          application.eventId ||
-          (typeof application.event === "object" ? application.event?._id : "") ||
-          application.event ||
+          openFor.eventId ||
+          (typeof openFor.event === "object" ? openFor.event?._id : "") ||
+          (typeof openFor.event === "string" ? openFor.event : "") ||
           "",
-        status: application.status || "pending",
+        status: openFor.status || "pending",
       });
       setErrors({});
     }
-  }, [isOpen, application]);
+  }
 
   useEffect(() => {
     if (isOpen) {
@@ -135,7 +141,7 @@ export default function EditGPApplicationModal({
       } else {
         setToast({ id: Date.now(), message: data.message || "Failed to update application", type: "error" });
       }
-    } catch (error) {
+    } catch {
       setToast({ id: Date.now(), message: "An error occurred while submitting", type: "error" });
     } finally {
       setIsSubmitting(false);

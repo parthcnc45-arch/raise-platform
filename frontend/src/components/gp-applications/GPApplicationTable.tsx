@@ -14,12 +14,12 @@ import ViewGPApplicationModal from "./ViewGPApplicationModal";
 import EditGPApplicationModal from "./EditGPApplicationModal";
 import GPApplicationLinkDetailsModal from "./GPApplicationLinkDetailsModal";
 import { apiClient } from "@/utils/apiClient";
+import type { AdminGPApplication } from "./types";
 import { EVENT_CONTEXT_CHANGE_EVENT, getSelectedEventId } from "@/utils/eventContext";
 import {
   Search,
   Eye,
   Link2,
-  Copy,
   Edit2,
   Send,
   Trash2,
@@ -51,9 +51,9 @@ export default function GPApplicationTable() {
   const [currentPage, setCurrentPage] = useState(1);
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [dropdownCoords, setDropdownCoords] = useState<{ top: number; right: number; openUpward: boolean } | null>(null);
-  const [activeDropdownApp, setActiveDropdownApp] = useState<any>(null);
+  const [activeDropdownApp, setActiveDropdownApp] = useState<AdminGPApplication | null>(null);
 
-  const [applications, setApplications] = useState<any[]>([]);
+  const [applications, setApplications] = useState<AdminGPApplication[]>([]);
   const [totalRecords, setTotalRecords] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [eventRecords, setEventRecords] = useState(0);
@@ -62,8 +62,8 @@ export default function GPApplicationTable() {
   const [refreshKey, setRefreshKey] = useState(0);
 
   // The list is scoped to the event chosen in the header selector.
-  const [selectedEventId, setSelectedEventIdState] = useState<string | null>(null);
-  const [eventResolved, setEventResolved] = useState(false);
+  // The event picked in the header is stored in localStorage; read it once when the table is created.
+  const [selectedEventId, setSelectedEventIdState] = useState<string | null>(() => getSelectedEventId());
 
   const [toast, setToast] = useState<{ id: number; message: string; type: "success" | "error" } | null>(null);
 
@@ -76,21 +76,14 @@ export default function GPApplicationTable() {
   const [recordToResend, setRecordToResend] = useState<string | null>(null);
   const [isResending, setIsResending] = useState(false);
 
-  const [copyingId, setCopyingId] = useState<string | null>(null);
 
   const [viewModalOpen, setViewModalOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [linkDetailsModalOpen, setLinkDetailsModalOpen] = useState(false);
-  const [selectedApplication, setSelectedApplication] = useState<any>(null);
+  const [selectedApplication, setSelectedApplication] = useState<AdminGPApplication | null>(null);
 
   const showToast = (message: string, type: "success" | "error") => {
     setToast({ id: Date.now(), message, type });
-  };
-
-  const closeMenu = () => {
-    setOpenDropdown(null);
-    setDropdownCoords(null);
-    setActiveDropdownApp(null);
   };
 
   const hasActiveFilters = Boolean(appliedSearch || statusFilter || accessFilter);
@@ -109,9 +102,9 @@ export default function GPApplicationTable() {
     setCurrentPage(1);
   };
 
-  const handleToggleDropdown = (app: any, e: React.MouseEvent<HTMLButtonElement>) => {
+  const handleToggleDropdown = (app: AdminGPApplication, e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
-    const appId = app.id || app._id;
+    const appId = app.id || app._id || "";
     if (openDropdown === appId) {
       setOpenDropdown(null);
       setDropdownCoords(null);
@@ -131,7 +124,7 @@ export default function GPApplicationTable() {
     setOpenDropdown(appId);
   };
 
-  const triggerView = (app: any) => {
+  const triggerView = (app: AdminGPApplication) => {
     setSelectedApplication(app);
     setViewModalOpen(true);
     setOpenDropdown(null);
@@ -139,7 +132,7 @@ export default function GPApplicationTable() {
     setActiveDropdownApp(null);
   };
 
-  const triggerLinkDetails = (app: any) => {
+  const triggerLinkDetails = (app: AdminGPApplication) => {
     setSelectedApplication(app);
     setLinkDetailsModalOpen(true);
     setOpenDropdown(null);
@@ -147,7 +140,7 @@ export default function GPApplicationTable() {
     setActiveDropdownApp(null);
   };
 
-  const triggerEdit = (app: any) => {
+  const triggerEdit = (app: AdminGPApplication) => {
     setSelectedApplication(app);
     setEditModalOpen(true);
     setOpenDropdown(null);
@@ -179,7 +172,7 @@ export default function GPApplicationTable() {
       } else {
         showToast(result.message || "Failed to delete application", "error");
       }
-    } catch (error) {
+    } catch {
       showToast("An error occurred while deleting", "error");
     } finally {
       setIsDeleting(false);
@@ -206,59 +199,17 @@ export default function GPApplicationTable() {
       });
       const data = await res.json();
       if (data?.success) {
-        showToast("Magic link resent successfully!", "success");
+        showToast("A fresh magic link was emailed to the applicant", "success");
         setRefreshKey((prev) => prev + 1);
       } else {
         showToast(data?.message || "Failed to send magic link", "error");
       }
-    } catch (error) {
+    } catch {
       showToast("Error sending magic link", "error");
     } finally {
       setIsResending(false);
       setResendModalOpen(false);
       setRecordToResend(null);
-    }
-  };
-
-  // Falls back to a hidden textarea when the async clipboard API is unavailable or blocked
-  const copyToClipboard = async (text: string): Promise<boolean> => {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      try {
-        const area = document.createElement("textarea");
-        area.value = text;
-        area.style.position = "fixed";
-        area.style.opacity = "0";
-        document.body.appendChild(area);
-        area.select();
-        const ok = document.execCommand("copy");
-        document.body.removeChild(area);
-        return ok;
-      } catch {
-        return false;
-      }
-    }
-  };
-
-  // Copies the magic link that was already emailed (the link itself is not changed)
-  const copyMagicLink = async (appId: string) => {
-    setCopyingId(appId);
-    try {
-      const res = await apiClient(`/gp-applications/${appId}/magic-link`);
-      const data = await res.json();
-      const link: string | undefined = data?.data?.magic_link;
-      if (data?.success && link) {
-        const copied = await copyToClipboard(link);
-        showToast(copied ? "Magic link copied to clipboard" : "Could not copy the link. Please try again.", copied ? "success" : "error");
-      } else {
-        showToast(data?.message || "Failed to get magic link", "error");
-      }
-    } catch {
-      showToast("Error getting magic link", "error");
-    } finally {
-      setCopyingId(null);
     }
   };
 
@@ -270,8 +221,6 @@ export default function GPApplicationTable() {
 
   // Follow the event selected in the header
   useEffect(() => {
-    setSelectedEventIdState(getSelectedEventId());
-    setEventResolved(true);
     const handleSelectionChange = (event: Event) => {
       const eventId = (event as CustomEvent<{ eventId: string }>).detail?.eventId;
       if (eventId) {
@@ -284,7 +233,6 @@ export default function GPApplicationTable() {
   }, []);
 
   useEffect(() => {
-    if (!eventResolved) return;
     let isCurrent = true;
 
     const fetchApplications = async () => {
@@ -326,7 +274,7 @@ export default function GPApplicationTable() {
     return () => {
       isCurrent = false;
     };
-  }, [eventResolved, selectedEventId, currentPage, appliedSearch, statusFilter, accessFilter, refreshKey]);
+  }, [selectedEventId, currentPage, appliedSearch, statusFilter, accessFilter, refreshKey]);
 
   // Close actions dropdown on click outside
   useEffect(() => {
@@ -348,7 +296,7 @@ export default function GPApplicationTable() {
     };
   }, [openDropdown]);
 
-  const getStatusVariant = (status: string): "warning" | "success" | "danger" | "primary" => {
+  const getStatusVariant = (status?: string): "warning" | "success" | "danger" | "primary" => {
     switch (status?.toLowerCase()) {
       case "pending":
         return "warning";
@@ -363,7 +311,7 @@ export default function GPApplicationTable() {
     }
   };
 
-  const formatStatus = (status: string): string => {
+  const formatStatus = (status?: string): string => {
     switch (status?.toLowerCase()) {
       case "pending":
         return "Pending";
@@ -406,9 +354,9 @@ export default function GPApplicationTable() {
         isOpen={resendModalOpen}
         onClose={() => !isResending && setResendModalOpen(false)}
         onConfirm={confirmResendMagicLink}
-        title="Resend Magic Link"
-        message="Are you sure you want to resend the magic verification link to this applicant?"
-        confirmText="Resend Link"
+        title="Send Fresh Magic Link"
+        message="A brand new single-use link (valid for 10 minutes) will be emailed to the applicant. Any link sent earlier stops working."
+        confirmText="Send Fresh Link"
         cancelText="Cancel"
         isLoading={isResending}
         type="primary"
@@ -538,7 +486,7 @@ export default function GPApplicationTable() {
                 </TableRow>
               ) : (
                 applications.map((app) => {
-                  const appId = app.id || app._id;
+                  const appId = app.id || app._id || "";
                   return (
                     <TableRow key={appId}>
                       <TableCell>
@@ -624,18 +572,6 @@ export default function GPApplicationTable() {
             Edit
           </button>
           <button
-            onClick={() => {
-              const appId = activeDropdownApp.id || activeDropdownApp._id;
-              closeMenu();
-              copyMagicLink(appId);
-            }}
-            disabled={copyingId === (activeDropdownApp.id || activeDropdownApp._id)}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
-          >
-            <Copy className="h-3.5 w-3.5 text-slate-400" />
-            Copy link
-          </button>
-          <button
             onClick={() => triggerLinkDetails(activeDropdownApp)}
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
@@ -643,15 +579,15 @@ export default function GPApplicationTable() {
             Link details
           </button>
           <button
-            onClick={() => triggerResendMagicLink(activeDropdownApp.id || activeDropdownApp._id)}
+            onClick={() => triggerResendMagicLink(activeDropdownApp.id || activeDropdownApp._id || "")}
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-blue-600 hover:bg-blue-50 cursor-pointer"
           >
             <Send className="h-3.5 w-3.5" />
-            Resend link
+            Send fresh link
           </button>
           <div className="my-1 border-t border-slate-100" />
           <button
-            onClick={() => triggerDelete(activeDropdownApp.id || activeDropdownApp._id)}
+            onClick={() => triggerDelete(activeDropdownApp.id || activeDropdownApp._id || "")}
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-rose-600 hover:bg-rose-50 cursor-pointer"
           >
             <Trash2 className="h-3.5 w-3.5" />
