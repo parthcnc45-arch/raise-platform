@@ -22,8 +22,8 @@ const tips = [
 
 const resendError = {
   kind: "error",
-  title: "Unable to resend",
-  message: "A delivery or service error occurred. Please try again.",
+  title: "Email delivery failed",
+  message: "The email provider could not complete the request. Your request is not confirmed; retry the email request when service is restored.",
 } as const;
 
 const noticeStyles = {
@@ -55,13 +55,13 @@ export default function GPCheckEmail() {
         body: JSON.stringify({ mode: "resend", email: request.email, applicationId: request.applicationId }),
       });
       const result = await response.json().catch(() => null);
-      const deliveryFailure = getDeliveryFailure(response.status, result?.message);
+      const deliveryFailure = getDeliveryFailure(response.status);
 
       if (response.ok && result?.success) {
         setNotice({
           kind: "success",
-          title: "Email link sent again",
-          message: "Check your inbox or spam folder for your application link.",
+          title: "Email link requested again",
+          message: "If the email is authorized, a replacement link has been sent.",
         });
       } else if (deliveryFailure) {
         setNotice(deliveryFailure);

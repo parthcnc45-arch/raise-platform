@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { supabase } from '../config/supabase.js';
 import { sendEmail } from '../services/emailService.js';
 import { getMagicLinkEmailTemplate } from '../views/emails/magicLinkEmail.js';
+import { getSubmissionConfirmationEmailTemplate } from '../views/emails/submissionConfirmationEmail.js';
 import { UAParser } from 'ua-parser-js';
 import {
   generateMagicToken,
@@ -1135,5 +1136,99 @@ export const getGpApplicationDetails = async (req: Request, res: Response) => {
   } catch (error: any) {
     console.error('Error fetching GP application details:', error);
     res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
+// ---------------------------------------------------------------------------------------------
+// Application submission (GP-14 Submission Confirmation)
+// ---------------------------------------------------------------------------------------------
+
+const toPublicSubmission = (row: any) => ({
+  submitted: Boolean(row?.submitted_at),
+  reference: row?.submission_reference ?? null,
+  submittedAt: row?.submitted_at ?? null,
+  optedIn: row?.lp_opted_in ?? null,
+  // Qualification and LP publication are decided by the RAISE team later.
+  qualification: row?.qualification_status ?? 'not_decided',
+  publication: row?.lp_publication_status ?? 'not_published',
+});
+
+// The signed-in applicant (owner or firm user) reads the submission status of the application.
+export const getGpSubmission = async (req: GpSessionRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).json({ success: true, data: toPublicSubmission(req.gpApplication) });
+};
+
+const MAX_FORM_DATA_CHARS = 900_000;
+const isPlainObject = (value: unknown): value is Record<string, any> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+// Submits the application. It is idempotent: the database function stores the submission exactly once, so a second
+// request (double click, retry, two tabs) gets 409 ALREADY_SUBMITTED with the stored reference instead of a duplicate.
+export const submitGpApplication = async (req: GpSessionRequest, res: Response) => {
+  try {
+    const application = req.gpApplication;
+    const formData = req.body?.formData;
+
+    if (application.submitted_at) {
+      return res.status(409).json({ success: false, code: 'ALREADY_SUBMITTED', message: 'This application was already submitted.', data: toPublicSubmission(application) });
+    }
+
+    if (!isPlainObject(formData) || !isPlainObject(formData.values) || !isPlainObject(formData.finalSubmission)) {
+      return res.status(400).json({ success: false, message: 'The application data is incomplete.' });
+    }
+    const { values, finalSubmission } = formData;
+    const nonEmpty = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
+    if (![values.firstName, values.lastName, values.contactEmail, values.firmName].every(nonEmpty)) {
+      return res.status(400).json({ success: false, message: 'Contact and company details are required before submitting.' });
+    }
+    if (finalSubmission.publishOption !== 'Yes' && finalSubmission.publishOption !== 'No') {
+      return res.status(400).json({ success: false, message: 'The Emerging Manager Database choice is required before submitting.' });
+    }
+    // Browser-only preview links (blob:) are meaningless on the server.
+    const cleaned = { ...formData, finalSubmission: { ...finalSubmission, companyLogoUrl: undefined, headshotUrl: undefined } };
+    if (JSON.stringify(cleaned).length > MAX_FORM_DATA_CHARS) {
+      return res.status(413).json({ success: false, message: 'The application data is too large.' });
+    }
+
+    const { data: result, error } = await supabase.rpc('submit_gp_application', {
+      p_application_id: application.id,
+      p_form_data: cleaned,
+      p_opted_in: finalSubmission.publishOption === 'Yes',
+    });
+    if (error) {
+      console.error('Error submitting GP application:', error.message);
+      return res.status(500).json({ success: false, message: 'We could not submit your application. Please try again.' });
+    }
+    if (!result) {
+      return res.status(404).json({ success: false, message: 'GP Application not found' });
+    }
+
+    const submission = {
+      submitted: true,
+      reference: result.reference,
+      submittedAt: result.submitted_at,
+      optedIn: result.lp_opted_in,
+      qualification: result.qualification_status,
+      publication: result.lp_publication_status,
+    };
+    if (result.already) {
+      return res.status(409).json({ success: false, code: 'ALREADY_SUBMITTED', message: 'This application was already submitted.', data: submission });
+    }
+
+    // The confirmation email must never undo a successful submission: a failure is logged and the submission stays.
+    try {
+      const eventObj = Array.isArray(application.events) ? application.events[0] : application.events;
+      const { subject, text, html } = getSubmissionConfirmationEmailTemplate(application.first_name, eventObj?.name || '', result.reference);
+      const emailResult = await sendEmail(application.email, subject, text, html);
+      if (!emailResult.success) console.error('Submission confirmation email was not sent:', emailResult.error);
+    } catch (emailError: any) {
+      console.error('Submission confirmation email failed:', emailError?.message);
+    }
+
+    return res.status(201).json({ success: true, message: 'Application submitted.', data: submission });
+  } catch (error: any) {
+    console.error('Error submitting GP application:', error?.message);
+    return res.status(500).json({ success: false, message: 'We could not submit your application. Please try again.' });
   }
 };

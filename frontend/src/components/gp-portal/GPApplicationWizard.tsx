@@ -1,14 +1,15 @@
 "use client";
 
 import { useState, type FormEvent, useEffect, useRef } from "react";
-import { Check } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import CompanyFocusStep from "./CompanyFocusStep";
 import DeckTrackRecordStep, { emptyFund } from "./DeckTrackRecordStep";
 import PortfolioHighlightsStep, { emptyPortfolioCompany } from "./PortfolioHighlightsStep";
 import FinalSubmissionStep from "./FinalSubmissionStep";
 import ProfilePreviewStep from "./ProfilePreviewStep";
-import { toList } from "./formUi";
+import SubmissionConfirmation from "./SubmissionConfirmation";
+import { apiClient } from "@/utils/apiClient";
+import { CheckOption, joinEthnicities, parseEthnicities, sectionTitleCls, toList } from "./formUi";
 import type { FinalSubmissionData, PortfolioCompany, TrackRecordData } from "./types";
 
 type GPApplicationWizardProps = {
@@ -16,8 +17,17 @@ type GPApplicationWizardProps = {
   company?: string;
   eventName?: string;
   email: string;
-  onGoDashboard: () => void;
+  // Kept for the page that renders the wizard. The submission confirmation page now has its own Go to Dashboard button.
+  onGoDashboard?: () => void;
 };
+
+const STEP_META = [
+  { title: "Company Information", subtitle: "Tell RAISE who will represent your firm and provide the relevant background." },
+  { title: "Company Focus & Strategy", subtitle: "Select investment stage, approach, thesis and geographic focus." },
+  { title: "Deck & Track Record", subtitle: "Share your fundraising deck and your fund track record." },
+  { title: "Portfolio Highlights", subtitle: "Highlight up to three of your most compelling portfolio companies." },
+  { title: "Database Opt-In & Profile", subtitle: "Choose how your profile is shown and add your branding." },
+] as const;
 
 type SavedDraft = {
   values?: Record<string, string>;
@@ -46,7 +56,6 @@ export default function GPApplicationWizard({
   company,
   eventName,
   email,
-  onGoDashboard,
 }: GPApplicationWizardProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -107,7 +116,8 @@ export default function GPApplicationWizard({
   }));
 
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitFailed, setSubmitFailed] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
   const [errorScrollTick, setErrorScrollTick] = useState(0);
@@ -154,12 +164,33 @@ export default function GPApplicationWizard({
     headline: "",
     executiveSummary: "",
     shareDeck: "",
+    allowPerformance: "",
+    showEmail: "",
     ...draft.finalSubmission,
   }));
 
   const updateValue = (name: string, value: string) => {
     setValues((current) => ({ ...current, [name]: value }));
     if (errors[name]) setErrors((current) => ({ ...current, [name]: "" }));
+  };
+
+  // Keeps the answers in this browser, in the same draft that "Save for Later" writes. After a successful submit this lets
+  // the person reopen any page of the form from this browser (for example to review the permissions).
+  const persistDraft = () => {
+    try {
+      localStorage.setItem(
+        "gp_app_draft",
+        JSON.stringify({
+          values,
+          trackRecord,
+          portfolioCompanies,
+          // blob: preview URLs only live for this page load, so they are not saved
+          finalSubmission: { ...finalSubmission, companyLogoUrl: undefined, headshotUrl: undefined },
+        })
+      );
+    } catch {
+      // Storage can be full or blocked. The submission itself does not depend on it.
+    }
   };
 
   const handleSaveForLater = () => {
@@ -182,10 +213,7 @@ export default function GPApplicationWizard({
     }
   };
 
-  const selectedEthnicities = (values.partnerEthnicities || "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const selectedEthnicities = parseEthnicities(values.partnerEthnicities);
 
   const toggleEthnicity = (eth: string) => {
     let next: string[];
@@ -194,7 +222,7 @@ export default function GPApplicationWizard({
     } else {
       next = [...selectedEthnicities, eth];
     }
-    updateValue("partnerEthnicities", next.join(","));
+    updateValue("partnerEthnicities", joinEthnicities(next));
   };
 
   // Returns the validation errors of a single page without touching the UI state.
@@ -267,6 +295,7 @@ export default function GPApplicationWizard({
       if (finalSubmission.publishOption === "Yes") {
         if (!finalSubmission.headline.trim()) nextErrors.headline = "Your headline is required.";
         if (!finalSubmission.shareDeck) nextErrors.shareDeck = "Deck share settings required.";
+        if (!finalSubmission.allowPerformance) nextErrors.allowPerformance = "Fund performance visibility setting required.";
       }
     }
     return nextErrors;
@@ -293,6 +322,42 @@ export default function GPApplicationWizard({
     return Object.keys(nextErrors).length === 0;
   };
 
+  // Sends the finished application to the server. The server stores it once and returns the reference; a second
+  // submit gets "already submitted" instead of a duplicate. If anything fails, the saved draft stays untouched.
+  const submitApplication = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    setSubmitFailed(false);
+    try {
+      const response = await apiClient("/gp-applications/session/submit", {
+        method: "POST",
+        body: JSON.stringify({
+          formData: {
+            values,
+            trackRecord,
+            portfolioCompanies,
+            // blob: preview URLs only live for this page load
+            finalSubmission: { ...finalSubmission, companyLogoUrl: undefined, headshotUrl: undefined },
+          },
+        }),
+      });
+      const body = await response.json().catch(() => null);
+      if (response.ok && body?.success) {
+        persistDraft();
+        router.push("/gp-application/submitted");
+      } else if (response.status === 409 && body?.code === "ALREADY_SUBMITTED") {
+        persistDraft();
+        router.push("/gp-application/submitted?already=1");
+      } else {
+        setSubmitFailed(true);
+      }
+    } catch {
+      setSubmitFailed(true);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleNext = (e: FormEvent) => {
     e.preventDefault();
     if (!validateStep()) {
@@ -305,7 +370,7 @@ export default function GPApplicationWizard({
         setPreviewing(true);
         window.scrollTo({ top: 0, behavior: "smooth" });
       } else {
-        setSubmitted(true);
+        void submitApplication();
       }
     } else {
       goToStep(currentStep + 1);
@@ -320,7 +385,21 @@ export default function GPApplicationWizard({
 
   const displayCompany = (values.firmName || company || "CODEANDCORE").toUpperCase().replace(/\s+/g, "");
 
-  if (previewing && !submitted) {
+  if (submitFailed) {
+    return (
+      <SubmissionConfirmation
+        state="failed"
+        retrying={submitting}
+        onRetry={() => void submitApplication()}
+        onBack={() => {
+          setSubmitFailed(false);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }}
+      />
+    );
+  }
+
+  if (previewing) {
     return (
       <ProfilePreviewStep
         values={values}
@@ -332,35 +411,9 @@ export default function GPApplicationWizard({
           setPreviewing(false);
           window.scrollTo({ top: 0, behavior: "smooth" });
         }}
-        onSubmit={() => setSubmitted(true)}
+        onSubmit={() => void submitApplication()}
+        submitting={submitting}
       />
-    );
-  }
-
-  if (submitted) {
-    return (
-      <div className="mx-auto max-w-3xl px-4 py-12 text-center">
-        <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-white shadow-lg">
-          <Check className="h-7 w-7" strokeWidth={3} />
-        </span>
-        <h2 className="mt-4 text-xl font-bold text-[#1B365D] sm:text-2xl">
-          Application Submitted Successfully
-        </h2>
-        <p className="mx-auto mt-2 max-w-xl text-xs leading-relaxed text-slate-600">
-          Thank you for your submission, <strong className="text-[#1B365D]">{values.firmName || company}</strong>.
-          The Selection Committee will review your profile for {eventName || "the event"}.
-        </p>
-
-        <div className="mt-8 flex justify-center gap-3">
-          <button
-            type="button"
-            onClick={onGoDashboard}
-            className="rounded-md bg-[#2d9ab7] px-5 py-2 text-xs font-semibold text-white hover:bg-[#258399]"
-          >
-            Go to Dashboard
-          </button>
-        </div>
-      </div>
     );
   }
 
@@ -370,31 +423,43 @@ export default function GPApplicationWizard({
       style={{ zoom: 1.2 }}
       className="mx-auto w-full max-w-[853px] px-4 py-6 sm:px-6 md:py-8 font-sans text-[#333333]"
     >
-      {/* Top Page Indicator */}
-      <div className="flex items-center justify-between mb-3 min-h-[24px]">
-        {saveMessage ? (
-          <span className="text-xs font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md">
+      {/* Step header: where the person is, what this page is for, and overall progress */}
+      <div className="mb-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#1F5FBF]">Step {currentStep + 1} of 5</p>
+            <p className="mt-1 text-2xl font-bold leading-tight text-[#1B365D]">{STEP_META[currentStep].title}</p>
+            <p className="mt-1 text-xs text-slate-500">{STEP_META[currentStep].subtitle}</p>
+          </div>
+          <span role="status" aria-live="polite" className={saveMessage ? "rounded-md bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700" : "hidden"}>
             {saveMessage}
           </span>
-        ) : (
-          <span />
-        )}
-        <span className="text-[#1F5FBF] text-[11px] font-bold tracking-wider uppercase">
-          PAGE {currentStep + 1} OF 5
-        </span>
+        </div>
+        <div
+          role="progressbar"
+          aria-label="Application progress"
+          aria-valuemin={1}
+          aria-valuemax={5}
+          aria-valuenow={currentStep + 1}
+          className="mt-4 grid grid-cols-5 gap-1.5"
+        >
+          {STEP_META.map((step, index) => (
+            <span key={step.title} className={`h-1.5 rounded-full transition-colors ${index <= currentStep ? "bg-[#2d9ab7]" : "bg-slate-200"}`} />
+          ))}
+        </div>
       </div>
 
       <form
         noValidate
         onSubmit={handleNext}
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8"
+        className=""
       >
         {/* ==================== PAGE 1 OF 5 ==================== */}
         {currentStep === 0 && (
-          <div className="space-y-6">
+          <div className="space-y-5 [&>div]:rounded-2xl [&>div]:border [&>div]:border-slate-200 [&>div]:bg-white [&>div]:p-5 [&>div]:shadow-sm sm:[&>div]:p-6">
             {/* WELCOME SECTION */}
             <div>
-              <h1 className="text-[#1B365D] font-bold text-[15px] tracking-wide uppercase mb-2 pb-1.5 border-b-2 border-[#2d9ab7]/40">
+              <h1 className={sectionTitleCls}>
                 WELCOME {displayCompany}
               </h1>
               <p className="text-[#333333] text-xs leading-relaxed">
@@ -406,7 +471,7 @@ export default function GPApplicationWizard({
 
             {/* PRESENTER OPTION */}
             <div>
-              <h2 className="text-[#1B365D] font-bold text-[13px] tracking-wider uppercase mb-3 pb-1.5 border-b border-slate-200">
+              <h2 className={sectionTitleCls}>
                 PRESENTER OPTION
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
@@ -419,7 +484,7 @@ export default function GPApplicationWizard({
                   <select
                     value={values.presenterOption || ""}
                     onChange={(e) => updateValue("presenterOption", e.target.value)}
-                    className="w-full md:w-52 h-9 text-[13px] border border-slate-300 rounded-md px-3 bg-white text-slate-800 shadow-sm transition focus:outline-none focus:border-[#2d9ab7] focus:ring-2 focus:ring-[#2d9ab7]/20"
+                    className="w-full md:w-64 h-11 text-sm border border-slate-300 rounded-lg px-3.5 bg-white text-slate-900 placeholder:text-slate-400 shadow-sm transition hover:border-slate-400 focus:outline-none focus:border-[#2d9ab7] focus:ring-4 focus:ring-[#2d9ab7]/15 disabled:bg-slate-50 disabled:text-slate-500"
                   >
                     <option value="">Please select...</option>
                     <option value="Yes">Yes - I want to present if selected</option>
@@ -434,7 +499,7 @@ export default function GPApplicationWizard({
 
             {/* REFERRED BY */}
             <div>
-              <h2 className="text-[#1B365D] font-bold text-[13px] tracking-wider uppercase mb-3 pb-1.5 border-b border-slate-200">
+              <h2 className={sectionTitleCls}>
                 REFERRED BY
               </h2>
               <p className="text-[#333333] text-xs leading-relaxed mb-2">
@@ -445,13 +510,13 @@ export default function GPApplicationWizard({
                 type="text"
                 value={values.referredBy || ""}
                 onChange={(e) => updateValue("referredBy", e.target.value)}
-                className="w-full h-9 text-[13px] border border-slate-300 rounded-md px-3 bg-white text-slate-800 shadow-sm transition focus:outline-none focus:border-[#2d9ab7] focus:ring-2 focus:ring-[#2d9ab7]/20"
+                className="w-full h-11 text-sm border border-slate-300 rounded-lg px-3.5 bg-white text-slate-900 placeholder:text-slate-400 shadow-sm transition hover:border-slate-400 focus:outline-none focus:border-[#2d9ab7] focus:ring-4 focus:ring-[#2d9ab7]/15 disabled:bg-slate-50 disabled:text-slate-500"
               />
             </div>
 
             {/* PRIMARY CONTACT */}
             <div>
-              <h2 className="text-[#1B365D] font-bold text-[13px] tracking-wider uppercase mb-3 pb-1.5 border-b border-slate-200">
+              <h2 className={sectionTitleCls}>
                 PRIMARY CONTACT
               </h2>
               <p className="text-[#333333] text-xs leading-relaxed mb-3">
@@ -462,62 +527,62 @@ export default function GPApplicationWizard({
 
               <div className="space-y-2">
                 <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center">
-                  <label className="w-40 text-xs text-gray-800 shrink-0">First Name:</label>
+                  <label className="w-44 text-[13px] font-semibold text-slate-700 shrink-0">First Name:</label>
                   <input
                     type="text"
                     value={values.firstName || ""}
                     onChange={(e) => updateValue("firstName", e.target.value)}
-                    className="w-full sm:w-72 h-9 text-[13px] border border-slate-300 rounded-md px-3 bg-white text-slate-800 shadow-sm transition focus:outline-none focus:border-[#2d9ab7] focus:ring-2 focus:ring-[#2d9ab7]/20"
+                    className="w-full sm:w-72 h-11 text-sm border border-slate-300 rounded-lg px-3.5 bg-white text-slate-900 placeholder:text-slate-400 shadow-sm transition hover:border-slate-400 focus:outline-none focus:border-[#2d9ab7] focus:ring-4 focus:ring-[#2d9ab7]/15 disabled:bg-slate-50 disabled:text-slate-500"
                   />
                   {errors.firstName && (
-                    <span className="basis-full text-[11px] text-red-600 sm:pl-40">{errors.firstName}</span>
+                    <span className="basis-full text-[11px] text-red-600 sm:pl-44">{errors.firstName}</span>
                   )}
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center">
-                  <label className="w-40 text-xs text-gray-800 shrink-0">Last Name:</label>
+                  <label className="w-44 text-[13px] font-semibold text-slate-700 shrink-0">Last Name:</label>
                   <input
                     type="text"
                     value={values.lastName || ""}
                     onChange={(e) => updateValue("lastName", e.target.value)}
-                    className="w-full sm:w-72 h-9 text-[13px] border border-slate-300 rounded-md px-3 bg-white text-slate-800 shadow-sm transition focus:outline-none focus:border-[#2d9ab7] focus:ring-2 focus:ring-[#2d9ab7]/20"
+                    className="w-full sm:w-72 h-11 text-sm border border-slate-300 rounded-lg px-3.5 bg-white text-slate-900 placeholder:text-slate-400 shadow-sm transition hover:border-slate-400 focus:outline-none focus:border-[#2d9ab7] focus:ring-4 focus:ring-[#2d9ab7]/15 disabled:bg-slate-50 disabled:text-slate-500"
                   />
                   {errors.lastName && (
-                    <span className="basis-full text-[11px] text-red-600 sm:pl-40">{errors.lastName}</span>
+                    <span className="basis-full text-[11px] text-red-600 sm:pl-44">{errors.lastName}</span>
                   )}
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center">
-                  <label className="w-40 text-xs text-gray-800 shrink-0">Title:</label>
+                  <label className="w-44 text-[13px] font-semibold text-slate-700 shrink-0">Title:</label>
                   <input
                     type="text"
                     value={values.title || ""}
                     onChange={(e) => updateValue("title", e.target.value)}
-                    className="w-full sm:w-72 h-9 text-[13px] border border-slate-300 rounded-md px-3 bg-white text-slate-800 shadow-sm transition focus:outline-none focus:border-[#2d9ab7] focus:ring-2 focus:ring-[#2d9ab7]/20"
+                    className="w-full sm:w-72 h-11 text-sm border border-slate-300 rounded-lg px-3.5 bg-white text-slate-900 placeholder:text-slate-400 shadow-sm transition hover:border-slate-400 focus:outline-none focus:border-[#2d9ab7] focus:ring-4 focus:ring-[#2d9ab7]/15 disabled:bg-slate-50 disabled:text-slate-500"
                   />
-                  {errors.title && <span className="basis-full text-[11px] text-red-600 sm:pl-40">{errors.title}</span>}
+                  {errors.title && <span className="basis-full text-[11px] text-red-600 sm:pl-44">{errors.title}</span>}
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center">
-                  <label className="w-40 text-xs text-gray-800 shrink-0">Email Address:</label>
+                  <label className="w-44 text-[13px] font-semibold text-slate-700 shrink-0">Email Address:</label>
                   <input
                     type="email"
                     value={values.contactEmail || ""}
                     onChange={(e) => updateValue("contactEmail", e.target.value)}
-                    className="w-full sm:w-72 h-9 text-[13px] border border-slate-300 rounded-md px-3 bg-white text-slate-800 shadow-sm transition focus:outline-none focus:border-[#2d9ab7] focus:ring-2 focus:ring-[#2d9ab7]/20"
+                    className="w-full sm:w-72 h-11 text-sm border border-slate-300 rounded-lg px-3.5 bg-white text-slate-900 placeholder:text-slate-400 shadow-sm transition hover:border-slate-400 focus:outline-none focus:border-[#2d9ab7] focus:ring-4 focus:ring-[#2d9ab7]/15 disabled:bg-slate-50 disabled:text-slate-500"
                   />
                   {errors.contactEmail && (
-                    <span className="basis-full text-[11px] text-red-600 sm:pl-40">{errors.contactEmail}</span>
+                    <span className="basis-full text-[11px] text-red-600 sm:pl-44">{errors.contactEmail}</span>
                   )}
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center">
-                  <label className="w-40 text-xs text-gray-800 shrink-0">LinkedIn Page URL:</label>
+                  <label className="w-44 text-[13px] font-semibold text-slate-700 shrink-0">LinkedIn Page URL:</label>
                   <input
                     type="url"
                     value={values.linkedinUrl || ""}
                     onChange={(e) => updateValue("linkedinUrl", e.target.value)}
-                    className="w-full sm:w-72 h-9 text-[13px] border border-slate-300 rounded-md px-3 bg-white text-slate-800 shadow-sm transition focus:outline-none focus:border-[#2d9ab7] focus:ring-2 focus:ring-[#2d9ab7]/20"
+                    className="w-full sm:w-72 h-11 text-sm border border-slate-300 rounded-lg px-3.5 bg-white text-slate-900 placeholder:text-slate-400 shadow-sm transition hover:border-slate-400 focus:outline-none focus:border-[#2d9ab7] focus:ring-4 focus:ring-[#2d9ab7]/15 disabled:bg-slate-50 disabled:text-slate-500"
                   />
                 </div>
               </div>
@@ -525,37 +590,37 @@ export default function GPApplicationWizard({
 
             {/* COMPANY INFO */}
             <div>
-              <h2 className="text-[#1B365D] font-bold text-[13px] tracking-wider uppercase mb-3 pb-1.5 border-b border-slate-200">
+              <h2 className={sectionTitleCls}>
                 COMPANY INFO
               </h2>
 
               <div className="space-y-2">
                 <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center">
-                  <label className="w-40 text-xs text-gray-800 shrink-0">Company Name:</label>
+                  <label className="w-44 text-[13px] font-semibold text-slate-700 shrink-0">Company Name:</label>
                   <input
                     type="text"
                     value={values.firmName || ""}
                     onChange={(e) => updateValue("firmName", e.target.value)}
-                    className="w-full sm:w-72 h-9 text-[13px] border border-slate-300 rounded-md px-3 bg-white text-slate-800 shadow-sm transition focus:outline-none focus:border-[#2d9ab7] focus:ring-2 focus:ring-[#2d9ab7]/20"
+                    className="w-full sm:w-72 h-11 text-sm border border-slate-300 rounded-lg px-3.5 bg-white text-slate-900 placeholder:text-slate-400 shadow-sm transition hover:border-slate-400 focus:outline-none focus:border-[#2d9ab7] focus:ring-4 focus:ring-[#2d9ab7]/15 disabled:bg-slate-50 disabled:text-slate-500"
                   />
                   {errors.firmName && (
-                    <span className="basis-full text-[11px] text-red-600 sm:pl-40">{errors.firmName}</span>
+                    <span className="basis-full text-[11px] text-red-600 sm:pl-44">{errors.firmName}</span>
                   )}
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center">
-                  <label className="w-40 text-xs text-gray-800 shrink-0">Company Website:</label>
+                  <label className="w-44 text-[13px] font-semibold text-slate-700 shrink-0">Company Website:</label>
                   <input
                     type="url"
                     value={values.website || ""}
                     onChange={(e) => updateValue("website", e.target.value)}
-                    className="w-full sm:w-72 h-9 text-[13px] border border-slate-300 rounded-md px-3 bg-white text-slate-800 shadow-sm transition focus:outline-none focus:border-[#2d9ab7] focus:ring-2 focus:ring-[#2d9ab7]/20"
+                    className="w-full sm:w-72 h-11 text-sm border border-slate-300 rounded-lg px-3.5 bg-white text-slate-900 placeholder:text-slate-400 shadow-sm transition hover:border-slate-400 focus:outline-none focus:border-[#2d9ab7] focus:ring-4 focus:ring-[#2d9ab7]/15 disabled:bg-slate-50 disabled:text-slate-500"
                   />
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start">
-                  <div className="w-40 shrink-0">
-                    <label className="text-xs text-gray-800 block">Headquarters Location:</label>
+                  <div className="w-44 shrink-0">
+                    <label className="block text-[13px] font-semibold text-slate-700">Headquarters Location:</label>
                     <span className="text-[10px] text-gray-500 block leading-tight">(type then select from list)</span>
                   </div>
                   <input
@@ -563,16 +628,16 @@ export default function GPApplicationWizard({
                     placeholder="Enter a location..."
                     value={values.headquarters || ""}
                     onChange={(e) => updateValue("headquarters", e.target.value)}
-                    className="w-full sm:w-72 h-9 text-[13px] border border-slate-300 rounded-md px-3 bg-white text-slate-800 shadow-sm transition focus:outline-none focus:border-[#2d9ab7] focus:ring-2 focus:ring-[#2d9ab7]/20"
+                    className="w-full sm:w-72 h-11 text-sm border border-slate-300 rounded-lg px-3.5 bg-white text-slate-900 placeholder:text-slate-400 shadow-sm transition hover:border-slate-400 focus:outline-none focus:border-[#2d9ab7] focus:ring-4 focus:ring-[#2d9ab7]/15 disabled:bg-slate-50 disabled:text-slate-500"
                   />
-                  {errors.headquarters && <span className="basis-full text-[11px] text-red-600 sm:pl-40">{errors.headquarters}</span>}
+                  {errors.headquarters && <span className="basis-full text-[11px] text-red-600 sm:pl-44">{errors.headquarters}</span>}
                 </div>
               </div>
             </div>
 
             {/* INVESTING PARTNERS */}
             <div>
-              <h2 className="text-[#1B365D] font-bold text-[13px] tracking-wider uppercase mb-3 pb-1.5 border-b border-slate-200">
+              <h2 className={sectionTitleCls}>
                 INVESTING PARTNERS
               </h2>
 
@@ -584,7 +649,7 @@ export default function GPApplicationWizard({
                   <select
                     value={values.investorBackground || ""}
                     onChange={(e) => updateValue("investorBackground", e.target.value)}
-                    className="w-full sm:w-64 h-9 text-[13px] border border-slate-300 rounded-md px-3 bg-white text-slate-800 shadow-sm transition focus:outline-none focus:border-[#2d9ab7] focus:ring-2 focus:ring-[#2d9ab7]/20"
+                    className="w-full sm:w-64 h-11 text-sm border border-slate-300 rounded-lg px-3.5 bg-white text-slate-900 placeholder:text-slate-400 shadow-sm transition hover:border-slate-400 focus:outline-none focus:border-[#2d9ab7] focus:ring-4 focus:ring-[#2d9ab7]/15 disabled:bg-slate-50 disabled:text-slate-500"
                   >
                     <option value="">Please select...</option>
                     <option value="Experienced venture capitalists">Experienced venture capitalists</option>
@@ -605,7 +670,7 @@ export default function GPApplicationWizard({
                   <select
                     value={values.partnerMen || ""}
                     onChange={(e) => updateValue("partnerMen", e.target.value)}
-                    className="w-full sm:w-64 h-9 text-[13px] border border-slate-300 rounded-md px-3 bg-white text-slate-800 shadow-sm transition focus:outline-none focus:border-[#2d9ab7] focus:ring-2 focus:ring-[#2d9ab7]/20"
+                    className="w-full sm:w-64 h-11 text-sm border border-slate-300 rounded-lg px-3.5 bg-white text-slate-900 placeholder:text-slate-400 shadow-sm transition hover:border-slate-400 focus:outline-none focus:border-[#2d9ab7] focus:ring-4 focus:ring-[#2d9ab7]/15 disabled:bg-slate-50 disabled:text-slate-500"
                   >
                     <option value="">Please select...</option>
                     {["0", "1", "2", "3", "4", "5", "6+"].map((n) => (
@@ -624,7 +689,7 @@ export default function GPApplicationWizard({
                   <select
                     value={values.partnerWomen || ""}
                     onChange={(e) => updateValue("partnerWomen", e.target.value)}
-                    className="w-full sm:w-64 h-9 text-[13px] border border-slate-300 rounded-md px-3 bg-white text-slate-800 shadow-sm transition focus:outline-none focus:border-[#2d9ab7] focus:ring-2 focus:ring-[#2d9ab7]/20"
+                    className="w-full sm:w-64 h-11 text-sm border border-slate-300 rounded-lg px-3.5 bg-white text-slate-900 placeholder:text-slate-400 shadow-sm transition hover:border-slate-400 focus:outline-none focus:border-[#2d9ab7] focus:ring-4 focus:ring-[#2d9ab7]/15 disabled:bg-slate-50 disabled:text-slate-500"
                   >
                     <option value="">Please select...</option>
                     {["0", "1", "2", "3", "4", "5", "6+"].map((n) => (
@@ -643,7 +708,7 @@ export default function GPApplicationWizard({
                   <select
                     value={values.partnerOtherGender || ""}
                     onChange={(e) => updateValue("partnerOtherGender", e.target.value)}
-                    className="w-full sm:w-64 h-9 text-[13px] border border-slate-300 rounded-md px-3 bg-white text-slate-800 shadow-sm transition focus:outline-none focus:border-[#2d9ab7] focus:ring-2 focus:ring-[#2d9ab7]/20"
+                    className="w-full sm:w-64 h-11 text-sm border border-slate-300 rounded-lg px-3.5 bg-white text-slate-900 placeholder:text-slate-400 shadow-sm transition hover:border-slate-400 focus:outline-none focus:border-[#2d9ab7] focus:ring-4 focus:ring-[#2d9ab7]/15 disabled:bg-slate-50 disabled:text-slate-500"
                   >
                     <option value="">Please select...</option>
                     {["0", "1", "2", "3", "4", "5", "6+"].map((n) => (
@@ -663,28 +728,17 @@ export default function GPApplicationWizard({
                   Please share the racial and ethnic identities of your investing partners.{" "}
                   <span className="text-[10px] text-gray-500">(check all that apply)</span>
                 </p>
-                <div className="space-y-1.5 pl-1 text-xs text-gray-800">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selectedEthnicities.includes("White")}
-                      onChange={() => toggleEthnicity("White")}
-                      className="h-3.5 w-3.5 accent-[#1B365D]"
-                    />
-                    <span>White</span>
-                  </label>
+                <div className="space-y-3">
+                  <CheckOption checked={selectedEthnicities.includes("White")} onChange={() => toggleEthnicity("White")}>
+                    White
+                  </CheckOption>
 
-                  <div>
-                    <label className="flex items-center gap-2 cursor-pointer font-medium">
-                      <input
-                        type="checkbox"
-                        checked={selectedEthnicities.includes("BIPOC")}
-                        onChange={() => toggleEthnicity("BIPOC")}
-                        className="h-3.5 w-3.5 accent-[#1B365D]"
-                      />
-                      <span>BIPOC</span>
-                    </label>
-                    <div className="pl-6 pt-1 space-y-1">
+                  {/* BIPOC with its sub-groups, kept together in one panel */}
+                  <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                    <CheckOption strong checked={selectedEthnicities.includes("BIPOC")} onChange={() => toggleEthnicity("BIPOC")}>
+                      BIPOC
+                    </CheckOption>
+                    <div className="grid grid-cols-1 gap-2 border-l-2 border-[#2d9ab7]/30 pl-3 sm:grid-cols-2">
                       {[
                         "Black or African American",
                         "American Indian or Native Alaskan",
@@ -693,38 +747,24 @@ export default function GPApplicationWizard({
                         "Hispanic, Latinx, or Spanish Origin",
                         "Native Hawaiian or Pacific Islander",
                       ].map((eth) => (
-                        <label key={eth} className="flex items-center gap-2 cursor-pointer text-gray-700">
-                          <input
-                            type="checkbox"
-                            checked={selectedEthnicities.includes(eth)}
-                            onChange={() => toggleEthnicity(eth)}
-                            className="h-3.5 w-3.5 accent-[#1B365D]"
-                          />
-                          <span>{eth}</span>
-                        </label>
+                        <CheckOption key={eth} checked={selectedEthnicities.includes(eth)} onChange={() => toggleEthnicity(eth)}>
+                          {eth}
+                        </CheckOption>
                       ))}
                     </div>
                   </div>
 
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selectedEthnicities.includes("Another race or ethnicity not listed above")}
-                      onChange={() => toggleEthnicity("Another race or ethnicity not listed above")}
-                      className="h-3.5 w-3.5 accent-[#1B365D]"
-                    />
-                    <span>Another race or ethnicity not listed above</span>
-                  </label>
-
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <CheckOption checked={selectedEthnicities.includes("Another race or ethnicity not listed above")} onChange={() => toggleEthnicity("Another race or ethnicity not listed above")}>
+                      Another race or ethnicity not listed above
+                    </CheckOption>
+                    <CheckOption
                       checked={selectedEthnicities.includes("I prefer not to answer this question")}
                       onChange={() => toggleEthnicity("I prefer not to answer this question")}
-                      className="h-3.5 w-3.5 accent-[#1B365D]"
-                    />
-                    <span>I prefer not to answer this question</span>
-                  </label>
+                    >
+                      I prefer not to answer this question
+                    </CheckOption>
+                  </div>
                 </div>
               </div>
 
@@ -743,7 +783,7 @@ export default function GPApplicationWizard({
                         max="100"
                         value={values.ownershipMen || ""}
                         onChange={(e) => updateValue("ownershipMen", e.target.value)}
-                        className="w-16 h-9 text-[13px] border border-slate-300 rounded-md px-3 bg-white text-slate-800 shadow-sm transition focus:outline-none focus:border-[#2d9ab7] focus:ring-2 focus:ring-[#2d9ab7]/20"
+                        className="w-16 h-11 text-sm text-center border border-slate-300 rounded-lg px-2 bg-white text-slate-900 placeholder:text-slate-400 shadow-sm transition hover:border-slate-400 focus:outline-none focus:border-[#2d9ab7] focus:ring-4 focus:ring-[#2d9ab7]/15 disabled:bg-slate-50 disabled:text-slate-500"
                       />
                       <span className="text-xs text-gray-700">%</span>
                     </div>
@@ -758,7 +798,7 @@ export default function GPApplicationWizard({
                         max="100"
                         value={values.ownershipWomen || ""}
                         onChange={(e) => updateValue("ownershipWomen", e.target.value)}
-                        className="w-16 h-9 text-[13px] border border-slate-300 rounded-md px-3 bg-white text-slate-800 shadow-sm transition focus:outline-none focus:border-[#2d9ab7] focus:ring-2 focus:ring-[#2d9ab7]/20"
+                        className="w-16 h-11 text-sm text-center border border-slate-300 rounded-lg px-2 bg-white text-slate-900 placeholder:text-slate-400 shadow-sm transition hover:border-slate-400 focus:outline-none focus:border-[#2d9ab7] focus:ring-4 focus:ring-[#2d9ab7]/15 disabled:bg-slate-50 disabled:text-slate-500"
                       />
                       <span className="text-xs text-gray-700">%</span>
                     </div>
@@ -773,7 +813,7 @@ export default function GPApplicationWizard({
                         max="100"
                         value={values.ownershipOtherGender || ""}
                         onChange={(e) => updateValue("ownershipOtherGender", e.target.value)}
-                        className="w-16 h-9 text-[13px] border border-slate-300 rounded-md px-3 bg-white text-slate-800 shadow-sm transition focus:outline-none focus:border-[#2d9ab7] focus:ring-2 focus:ring-[#2d9ab7]/20"
+                        className="w-16 h-11 text-sm text-center border border-slate-300 rounded-lg px-2 bg-white text-slate-900 placeholder:text-slate-400 shadow-sm transition hover:border-slate-400 focus:outline-none focus:border-[#2d9ab7] focus:ring-4 focus:ring-[#2d9ab7]/15 disabled:bg-slate-50 disabled:text-slate-500"
                       />
                       <span className="text-xs text-gray-700">%</span>
                     </div>
@@ -806,7 +846,7 @@ export default function GPApplicationWizard({
                           max="100"
                           value={values[row.key] || ""}
                           onChange={(e) => updateValue(row.key, e.target.value)}
-                          className="w-16 h-9 text-[13px] border border-slate-300 rounded-md px-3 bg-white text-slate-800 shadow-sm transition focus:outline-none focus:border-[#2d9ab7] focus:ring-2 focus:ring-[#2d9ab7]/20"
+                          className="w-16 h-11 text-sm text-center border border-slate-300 rounded-lg px-2 bg-white text-slate-900 placeholder:text-slate-400 shadow-sm transition hover:border-slate-400 focus:outline-none focus:border-[#2d9ab7] focus:ring-4 focus:ring-[#2d9ab7]/15 disabled:bg-slate-50 disabled:text-slate-500"
                         />
                         <span className="text-xs text-gray-700">%</span>
                       </div>
@@ -826,24 +866,22 @@ export default function GPApplicationWizard({
                   My team also includes:{" "}
                   <span className="text-[10px] text-gray-500">(check all that apply)</span>
                 </p>
-                <div className="space-y-1.5 pl-1 text-xs text-gray-800">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {["Military Veterans", "LGBTQ+"].map((item) => {
                     const selected = (values.teamAlsoIncludes || "").split(",").filter(Boolean);
                     return (
-                      <label key={item} className="flex items-center gap-2 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={selected.includes(item)}
-                          onChange={(e) =>
-                            updateValue(
-                              "teamAlsoIncludes",
-                              (e.target.checked ? [...selected, item] : selected.filter((x) => x !== item)).join(",")
-                            )
-                          }
-                          className="h-3.5 w-3.5 accent-[#1B365D]"
-                        />
-                        <span>{item}</span>
-                      </label>
+                      <CheckOption
+                        key={item}
+                        checked={selected.includes(item)}
+                        onChange={() =>
+                          updateValue(
+                            "teamAlsoIncludes",
+                            (selected.includes(item) ? selected.filter((x) => x !== item) : [...selected, item]).join(",")
+                          )
+                        }
+                      >
+                        {item}
+                      </CheckOption>
                     );
                   })}
                 </div>
@@ -891,6 +929,7 @@ export default function GPApplicationWizard({
                 publishOption: next.publishOption ? "" : current.publishOption,
                 headline: next.headline.trim() ? "" : current.headline,
                 shareDeck: next.shareDeck ? "" : current.shareDeck,
+                allowPerformance: next.allowPerformance ? "" : current.allowPerformance,
               }));
             }}
             companyName={values.firmName || company || ""}
@@ -900,13 +939,13 @@ export default function GPApplicationWizard({
         )}
 
         {/* ==================== BOTTOM ACTION BUTTONS ==================== */}
-        <div className="mt-10 pt-4 border-t border-gray-200 flex flex-wrap items-center justify-between gap-3">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div>
             {currentStep > 0 && (
               <button
                 type="button"
                 onClick={handleBack}
-                className="rounded-md border border-slate-300 bg-white px-5 py-2 text-xs font-semibold uppercase text-slate-700 shadow-sm transition hover:bg-slate-50 mr-2"
+                className="mr-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-700 shadow-sm transition hover:bg-slate-50"
               >
                 Back
               </button>
@@ -914,7 +953,7 @@ export default function GPApplicationWizard({
             <button
               type="button"
               onClick={handleSaveForLater}
-              className="rounded-md border border-slate-300 bg-slate-100 px-5 py-2 text-xs font-semibold uppercase text-slate-700 shadow-sm transition hover:bg-slate-200"
+              className="rounded-lg border border-slate-300 bg-slate-100 px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-700 shadow-sm transition hover:bg-slate-200"
             >
               Save for Later
             </button>
@@ -923,7 +962,7 @@ export default function GPApplicationWizard({
           <div>
             <button
               type="submit"
-              className="rounded-md bg-[#2d9ab7] px-7 py-2 text-xs font-semibold uppercase tracking-wide text-white shadow-sm transition hover:bg-[#258399] focus:outline-none focus:ring-2 focus:ring-[#2d9ab7]/40"
+              className="rounded-lg bg-[#2d9ab7] px-7 py-2.5 text-xs font-semibold uppercase tracking-wide text-white shadow-sm transition hover:bg-[#258399] focus:outline-none focus:ring-2 focus:ring-[#2d9ab7]/40"
             >
               {currentStep < 4
                 ? "Save & Continue"

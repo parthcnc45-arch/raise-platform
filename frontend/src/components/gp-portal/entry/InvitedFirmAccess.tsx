@@ -2,9 +2,8 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ArrowRight, Check, LoaderCircle, LockKeyhole, TriangleAlert } from "lucide-react";
-import { checkLinkSession, inspectApplicationLink, INVITATION_VERIFICATION_REQUIRED, MAGIC_LINK_USED, redeemApplicationLink, type AccessResult, type InvitationDetails } from "../verifyApplicationLink";
+import { checkLinkSession, inspectApplicationLink, INVITATION_VERIFICATION_REQUIRED, MAGIC_LINK_USED, redeemApplicationLink, redeemApplicationLinkOnce, type AccessResult, type InvitationDetails } from "../verifyApplicationLink";
 import GPEntryHeader from "./GPEntryHeader";
 
 const steps = [
@@ -43,7 +42,6 @@ function Notice({ tone, title, children }: { tone: keyof typeof notices; title: 
 type View =
   | { name: "loading" }
   | { name: "invited"; invitation?: InvitationDetails }
-  | { name: "confirm"; invitation?: InvitationDetails }
   | { name: "used" }
   | { name: "mismatch" }
   | { name: "locked" }
@@ -74,7 +72,6 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Page opened from the invitation email sent to a firm user (collaborator). The first time the link is used,
 // the person confirms the invited email address; then the shared application opens.
 export default function InvitedFirmAccess({ token }: { token: string }) {
-  const router = useRouter();
   const [view, setView] = useState<View>({ name: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [email, setEmail] = useState("");
@@ -102,8 +99,8 @@ export default function InvitedFirmAccess({ token }: { token: string }) {
     }
   };
 
-  // Opening the page never uses the link up: it reads the session and the link status only. Mail scanners and
-  // link previews cannot consume an invitation; signing in needs the email form or the confirm button.
+  // Opening the invitation checks it. A first-time invitation asks for the invited email address; an invitation that
+  // needs no email signs the person in automatically.
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -116,7 +113,9 @@ export default function InvitedFirmAccess({ token }: { token: string }) {
       if (signal.aborted) return;
       if (!status.ok) return setView(toView(status));
       if (status.invitation?.firmName) setFirmName(status.invitation.firmName);
-      setView(status.requiresEmail ? { name: "invited", invitation: status.invitation } : { name: "confirm", invitation: status.invitation });
+      if (status.requiresEmail) return setView({ name: "invited", invitation: status.invitation });
+      const redeemed = await redeemApplicationLinkOnce(token, attempt);
+      if (!signal.aborted) setView(toView(redeemed));
     })().catch(() => {
       if (!signal.aborted) {
         setView({ name: "error", message: "We could not reach the verification service. Check your connection and try again." });
@@ -125,22 +124,12 @@ export default function InvitedFirmAccess({ token }: { token: string }) {
     return () => controller.abort();
   }, [token, attempt]);
 
-  // Once signed in, leave the token URL: the portal runs on the session cookie alone.
+  // Once signed in, show the confirmation screen and take the token out of the address bar right away.
+  // The workspace only opens when the person selects "Continue"; the portal runs on the session cookie.
   useEffect(() => {
-    if (view.name === "accepted") router.replace(PORTAL_OVERVIEW_PATH);
-  }, [view.name, router]);
+    if (view.name === "accepted") window.history.replaceState(window.history.state, "", PORTAL_OVERVIEW_PATH);
+  }, [view.name]);
 
-  const confirmSignIn = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      setView(toView(await redeemApplicationLink(token, new AbortController().signal)));
-    } catch {
-      setView({ name: "error", message: "We could not reach the verification service. Check your connection and try again." });
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <>
@@ -226,19 +215,6 @@ export default function InvitedFirmAccess({ token }: { token: string }) {
               </form>
             )}
 
-            {view.name === "confirm" && (
-              <div>
-                <h2 className={heading}>You have been invited to collaborate</h2>
-                <p className={lead}>
-                  Your invitation{view.invitation?.firmName ? ` for ${view.invitation.firmName}` : ""} is valid. Select the button to sign in. For your security, this link works only once.
-                </p>
-                <div className="flex flex-wrap gap-3">
-                  <button type="button" disabled={busy} onClick={confirmSignIn} className={primary}>{busy ? "Signing in…" : "Sign in to application"}</button>
-                  <Link href="/gp-portal" className={secondary}>Back to application entry</Link>
-                </div>
-              </div>
-            )}
-
             {view.name === "used" && (
               <div>
                 <h2 className={heading}>This link was already used</h2>
@@ -301,6 +277,7 @@ export default function InvitedFirmAccess({ token }: { token: string }) {
                 <Link href={PORTAL_OVERVIEW_PATH} className={primary}>
                   <Check size={14} aria-hidden="true" /> Continue to application overview <ArrowRight size={14} aria-hidden="true" />
                 </Link>
+                <p className="mt-5 rounded-lg border border-[#d9e8eb] bg-[#f7fafb] p-3 text-xs text-[#315868]"><strong>Next step:</strong> Select Continue to open your application workspace, with your saved information ready.</p>
               </div>
             )}
 

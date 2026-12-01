@@ -99,8 +99,10 @@ const SERVICE_PROVIDERS = [
 const YES_NO = ["Yes", "No"];
 
 export default function CompanyFocusStep({ values, errors, onChange }: CompanyFocusStepProps) {
-  const stages = toList(values.investmentStages);
-  const themes = toList(values.thematicFocus);
+  // Only values that still exist in the lists count. A draft saved with an old or misspelled value would otherwise
+  // be counted against the "one or two" / "up to four" limits without showing as ticked.
+  const stages = toList(values.investmentStages).filter((stage) => STAGES.includes(stage));
+  const themes = toList(values.thematicFocus).filter((theme) => THEMES.includes(theme));
   const isThematic = values.investmentThesis === "Investment Theme";
   const usesAI = isThematic && themes.includes("AI");
   const inMarket = values.fundraisingTiming === "In Market Now";
@@ -122,7 +124,7 @@ export default function CompanyFocusStep({ values, errors, onChange }: CompanyFo
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5 [&>section]:rounded-2xl [&>section]:border [&>section]:border-slate-200 [&>section]:bg-white [&>section]:p-5 [&>section]:shadow-sm sm:[&>section]:p-6">
       {/* COMPANY FOCUS */}
       <section className="space-y-4">
         <PageTitle>COMPANY FOCUS</PageTitle>
@@ -131,7 +133,7 @@ export default function CompanyFocusStep({ values, errors, onChange }: CompanyFo
           <p className="text-xs text-gray-800 mb-2">
             At what stage do you usually invest? <Hint>(check one or two)</Hint>
           </p>
-          <CheckboxList options={STAGES} selected={stages} onToggle={toggleStage} />
+          <CheckboxList options={STAGES} selected={stages} onToggle={toggleStage} columns={2} max={2} />
           <FieldError message={errors.investmentStages} />
         </div>
 
@@ -149,7 +151,7 @@ export default function CompanyFocusStep({ values, errors, onChange }: CompanyFo
         {isThematic && (
           <div>
             <p className="text-xs text-gray-800 mb-2">Pick up to four thematic categories:</p>
-            <CheckboxList options={THEMES} selected={themes} onToggle={toggleTheme} columns={2} />
+            <CheckboxList options={THEMES} selected={themes} onToggle={toggleTheme} columns={2} max={4} />
             <FieldError message={errors.thematicFocus} />
           </div>
         )}

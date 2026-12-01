@@ -99,3 +99,18 @@ export const gpAccessLinkEmailLimiter = rateLimit({
     res.status(options.statusCode).json(options.message);
   },
 });
+
+// Submitting an application sends a confirmation email, so it is limited per IP.
+export const gpSubmitLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many submit attempts. Please try again in a few minutes.',
+  },
+  handler: (_req: Request, res: Response, _next, options) => {
+    res.status(options.statusCode).json(options.message);
+  },
+});

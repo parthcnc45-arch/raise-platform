@@ -2,9 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ArrowRight, Check, CircleCheck, CircleAlert, CircleX, LoaderCircle, Mail, RotateCw, ShieldCheck, LockKeyhole, TriangleAlert } from "lucide-react";
-import { checkLinkSession, inspectApplicationLink, MAGIC_LINK_USED, redeemApplicationLink, type AccessResult } from "../verifyApplicationLink";
+import { checkLinkSession, inspectApplicationLink, MAGIC_LINK_USED, redeemApplicationLinkOnce, type AccessResult } from "../verifyApplicationLink";
 import GPEntryHeader from "./GPEntryHeader";
 import InvitedFirmAccess from "./InvitedFirmAccess";
 import { CHECK_EMAIL_PATH, rememberEmailRequest } from "./emailRequest";
@@ -19,8 +18,8 @@ const tips = [
   { icon: LockKeyhole, title: "Protected access requests", detail: "Repeated verification attempts may be temporarily restricted." },
 ];
 
-function getHeading(result: AccessResult | null, ready: boolean) {
-  if (!result) return ready ? "Confirm your sign-in" : "Checking your link";
+function getHeading(result: AccessResult | null) {
+  if (!result) return "Checking your link";
   if (result.ok) return result.returning ? "Welcome back" : "You're signed in";
   if (result.status === 429) return "Too many attempts";
   return "Unable to verify your link";
@@ -96,16 +95,12 @@ function AccessProblemPanel({ problem }: { problem: AccessProblem }) {
 }
 
 export default function MagicLinkAccess({ token }: { token: string }) {
-  const router = useRouter();
   const [result, setResult] = useState<AccessResult | null>(null);
-  // "ready": the link is valid and waiting for the person to confirm. Nothing has been consumed yet.
-  const [ready, setReady] = useState(false);
   const [member, setMember] = useState(false);
-  const [redeeming, setRedeeming] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
-  // Opening the page never uses the link up: it only reads the current session and the link status, so mail
-  // scanners and link previews that load this page cannot consume it. Redemption needs the confirm button.
+  // Opening the link checks it and then signs the person in automatically (no extra button), as in the GP-03 wireframe.
+  // A valid link is redeemed once; an expired, used or invalid one is reported without consuming anything.
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -118,7 +113,8 @@ export default function MagicLinkAccess({ token }: { token: string }) {
       if (signal.aborted) return;
       if (!status.ok) return setResult(status);
       if (status.kind === "member") return setMember(true);
-      setReady(true);
+      const redeemed = await redeemApplicationLinkOnce(token, attempt);
+      if (!signal.aborted) setResult(redeemed);
     })().catch(() => {
       if (!signal.aborted) {
         setResult({ ok: false, status: 0, message: "We could not reach the verification service. Check your connection and try again." });
@@ -127,27 +123,14 @@ export default function MagicLinkAccess({ token }: { token: string }) {
     return () => controller.abort();
   }, [token, attempt]);
 
-  // Once signed in, leave the token URL: the portal runs on the session cookie alone.
+  // Once signed in, show the confirmation screen and take the token out of the address bar right away.
+  // The workspace only opens when the person selects "Continue to application"; the portal runs on the session cookie.
   useEffect(() => {
-    if (result?.ok) router.replace(PORTAL_OVERVIEW_PATH);
-  }, [result, router]);
-
-  const confirm = async () => {
-    if (redeeming) return;
-    setRedeeming(true);
-    try {
-      setResult(await redeemApplicationLink(token, new AbortController().signal));
-    } catch {
-      setResult({ ok: false, status: 0, message: "We could not reach the verification service. Check your connection and try again." });
-    } finally {
-      setRedeeming(false);
-      setReady(false);
-    }
-  };
+    if (result?.ok) window.history.replaceState(window.history.state, "", PORTAL_OVERVIEW_PATH);
+  }, [result]);
 
   const retry = () => {
     setResult(null);
-    setReady(false);
     setAttempt((previous) => previous + 1);
   };
 
@@ -178,21 +161,23 @@ export default function MagicLinkAccess({ token }: { token: string }) {
           {problem ? <AccessProblemPanel problem={problem} /> : (
             <section aria-live="polite" className="min-w-0 px-6 py-[29px] min-[681px]:col-start-2 min-[681px]:row-start-1 min-[681px]:px-[30px] min-[681px]:py-9 min-[901px]:px-[59px] min-[901px]:pb-[42px] min-[901px]:pt-[47px]">
               <p className="text-[11px] font-bold uppercase tracking-[1.55px] text-[#258399]">
-                {result?.ok ? "Application access confirmed" : "Application access"}
+                {result?.ok ? "Application access confirmed" : !result ? "Checking your access" : "Application access"}
               </p>
               <div className="my-5 flex size-[60px] items-center justify-center rounded-[16px] border border-current/15 bg-current/5" style={{ color: result?.ok ? "#278154" : "#296477" }}>
-                {!result ? (ready ? <ShieldCheck size={34} /> : <LoaderCircle className="animate-spin" />) : result.ok ? <CircleCheck size={34} /> : <CircleAlert size={34} />}
+                {!result ? <LoaderCircle size={34} className="animate-spin" /> : result.ok ? <CircleCheck size={34} /> : <CircleAlert size={34} />}
               </div>
-              <h1 className="mb-2.5 text-2xl font-[650] leading-[1.2] tracking-[-0.9px] min-[681px]:text-[27px]">{getHeading(result, ready)}</h1>
-              {!result && !ready && <p className="mt-3 text-sm text-[#5d747e]">Checking your personal link. This does not sign you in yet.</p>}
-              {!result && ready && (
+              <h1 className="mb-2.5 text-2xl font-[650] leading-[1.2] tracking-[-0.9px] min-[681px]:text-[27px]">{getHeading(result)}</h1>
+              {!result && (
                 <>
-                  <p className="mt-3 text-sm leading-6 text-[#5d747e]">Your personal link is valid. Select the button to sign in and open your firm’s RAISE application. For your security, this link works only once.</p>
-                  <div className="mt-6 flex flex-wrap gap-3">
-                    <button type="button" onClick={confirm} disabled={redeeming} className={`${primary} disabled:cursor-not-allowed disabled:opacity-70`}>
-                      {redeeming ? "Signing in…" : "Sign in to application"} <ArrowRight size={14} />
-                    </button>
+                  <p className="mt-3 text-sm leading-6 text-[#5d747e]">We are verifying your personal application link and access rights.</p>
+                  <div role="status" aria-live="polite" className="my-6 flex items-start gap-3 rounded-[9px] border border-[#d4e8ec] bg-[#f3f8f9] p-5">
+                    <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-[#296477] text-sm font-bold leading-none text-white">…</span>
+                    <div><strong>Verification in progress</strong><p className="mt-1 text-xs text-[#5d747e]">The application is not displayed until the link and authorized user checks finish.</p></div>
                   </div>
+                  <dl className="grid divide-y divide-[#dbe6e9] rounded-[9px] border border-[#dbe6e9] bg-[#f7fafb] sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+                    <div className="min-w-0 p-4"><dt className="text-[10px] font-bold uppercase text-[#657d88]">Application</dt><dd className="mt-2 break-words text-xs font-semibold">Not available until verified</dd></div>
+                    <div className="p-4"><dt className="text-[10px] font-bold uppercase text-[#657d88]">What’s next?</dt><dd className="mt-2 text-xs font-semibold">Waiting for verification</dd></div>
+                  </dl>
                 </>
               )}
               {result?.ok && (
@@ -212,6 +197,7 @@ export default function MagicLinkAccess({ token }: { token: string }) {
                       if (result.application.email) rememberEmailRequest({ email: result.application.email, applicationId: result.application.id, mode: result.returning ? "return" : "new" });
                     }}>Back to email instructions</Link>
                   </div>
+                  <p className="mt-5 rounded-lg border border-[#d9e8eb] bg-[#f7fafb] p-3 text-xs text-[#315868]"><strong>Next step:</strong> Select Continue to open your application workspace, with your saved information ready.</p>
                 </>
               )}
               {result && !result.ok && (

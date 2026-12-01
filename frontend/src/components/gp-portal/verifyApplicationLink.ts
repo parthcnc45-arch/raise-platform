@@ -79,3 +79,18 @@ export async function redeemApplicationLink(token: string, signal: AbortSignal, 
   }
   return session.ok ? { ...session, returning: verification?.returning === true } : session;
 }
+
+// Signing in starts by itself when the page opens. React (development StrictMode) can run an effect twice, and a
+// single-use link must be redeemed exactly once, so the page shares one in-flight redemption per link and attempt.
+const redemptions = new Map<string, Promise<AccessResult>>();
+export function redeemApplicationLinkOnce(token: string, attempt: number, email?: string): Promise<AccessResult> {
+  const key = `${token}:${attempt}:${email ?? ""}`;
+  let pending = redemptions.get(key);
+  if (!pending) {
+    pending = redeemApplicationLink(token, new AbortController().signal, email).finally(() => {
+      setTimeout(() => redemptions.delete(key), 10_000);
+    });
+    redemptions.set(key, pending);
+  }
+  return pending;
+}

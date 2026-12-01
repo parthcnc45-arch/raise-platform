@@ -10,19 +10,19 @@ const EMAIL_REQUEST_KEY = "raise_gp_email_request";
 export const CHECK_EMAIL_PATH = "/gp-portal/check-email";
 
 // The access-link endpoint returns these statuses for both initial sends and resends.
-export function getDeliveryFailure(status: number, message?: string) {
+export function getDeliveryFailure(status: number) {
   if (status === 429) {
     return {
       kind: "warning" as const,
       title: "Too many link requests",
-      message: message || "Please try again later.",
+      message: "For security, further requests are temporarily restricted. Retry later.",
     };
   }
   if (status === 502) {
     return {
       kind: "error" as const,
-      title: "Email service unavailable",
-      message: "We could not send your application link. Please try again later.",
+      title: "Email delivery failed",
+      message: "The email provider could not complete the request. Your request is not confirmed; retry the email request when service is restored.",
     };
   }
   return null;

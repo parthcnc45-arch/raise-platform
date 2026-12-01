@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, type ChangeEvent } from "react";
-import { BodyText, FieldError, PageTitle, SectionHeading, SelectInput, inputCls } from "./formUi";
+import { BodyText, FieldError, SectionHeading, SelectInput, inputCls, RadioOption } from "./formUi";
 import RichTextEditor from "./RichTextEditor";
 import type { FinalSubmissionData } from "./types";
 
@@ -109,13 +109,10 @@ export default function FinalSubmissionStep({
   };
 
   return (
-    <div className="space-y-8">
-      <div>
-        <PageTitle>{companyName.toUpperCase()}</PageTitle>
-      </div>
-
+    <div className="space-y-5 [&>section]:rounded-2xl [&>section]:border [&>section]:border-slate-200 [&>section]:bg-white [&>section]:p-5 [&>section]:shadow-sm sm:[&>section]:p-6">
       {/* EMERGING MANAGER DATABASE */}
       <section className="space-y-3">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{companyName}</p>
         <SectionHeading>EMERGING MANAGER DATABASE</SectionHeading>
         <BodyText>
           The information you have provided will be made available to the Selection Committee and used privately by
@@ -128,27 +125,15 @@ export default function FinalSubmissionStep({
           to all attending LPs. Would you like to publish a profile to LPs?
         </BodyText>
 
-        <div className="space-y-2">
-          <label className="flex items-center gap-2 text-xs text-gray-800 cursor-pointer">
-            <input
-              type="radio"
-              name="publishOption"
-              checked={value.publishOption === "Yes"}
-              onChange={() => onChange({ ...value, publishOption: "Yes" })}
-              className="h-3.5 w-3.5 accent-[#1B365D]"
-            />
-            <span>Yes - I also want to publish this information on the RAISE Emerging Manager Database</span>
-          </label>
-          <label className="flex items-center gap-2 text-xs text-gray-800 cursor-pointer">
-            <input
-              type="radio"
-              name="publishOption"
-              checked={value.publishOption === "No"}
-              onChange={() => onChange({ ...value, publishOption: "No" })}
-              className="h-3.5 w-3.5 accent-[#1B365D]"
-            />
-            <span>No Thank You - let’s just submit this application</span>
-          </label>
+        <div className="space-y-2" role="radiogroup" aria-label="Publish your profile to the Emerging Manager Database">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <RadioOption name="publishOption" checked={value.publishOption === "Yes"} onChange={() => onChange({ ...value, publishOption: "Yes" })}>
+              Yes - I also want to publish this information on the RAISE Emerging Manager Database
+            </RadioOption>
+            <RadioOption name="publishOption" checked={value.publishOption === "No"} onChange={() => onChange({ ...value, publishOption: "No" })}>
+              No Thank You - let’s just submit this application
+            </RadioOption>
+          </div>
           <FieldError message={errors.publishOption} />
         </div>
       </section>
@@ -232,6 +217,7 @@ export default function FinalSubmissionStep({
               </label>
               <SelectInput
                 value={value.shareDeck}
+                className="w-full sm:w-72 shrink-0"
                 onChange={(next) => onChange({ ...value, shareDeck: next as FinalSubmissionData["shareDeck"] })}
                 options={["Yes", "No"]}
               />
@@ -241,6 +227,40 @@ export default function FinalSubmissionStep({
                 <FieldError message={errors.shareDeck} />
               </div>
             )}
+
+            {/* Fund performance data (GP-12 wireframe, change mark CH-12) */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <label className="text-xs text-gray-800 sm:max-w-xl">
+                Do you want to display your fund performance data to RAISE Limited Partners?
+                <span className="mt-0.5 block text-[11px] text-slate-500">
+                  If No, performance remains available to authorized internal/LPSC reviewers.
+                </span>
+              </label>
+              <SelectInput
+                value={value.allowPerformance}
+                className="w-full sm:w-72 shrink-0"
+                onChange={(next) => onChange({ ...value, allowPerformance: next as FinalSubmissionData["allowPerformance"] })}
+                options={["Yes", "No"]}
+              />
+            </div>
+            {errors.allowPerformance && (
+              <div className="text-right">
+                <FieldError message={errors.allowPerformance} />
+              </div>
+            )}
+
+            {/* Contact email visibility (GP-12 wireframe, change mark CH-13). Optional until the client confirms the scope. */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <label className="text-xs text-gray-800 sm:max-w-xl">
+                Show my contact email to LPs <span className="text-[10px] text-gray-500">(optional)</span>
+              </label>
+              <SelectInput
+                value={value.showEmail}
+                className="w-full sm:w-72 shrink-0"
+                onChange={(next) => onChange({ ...value, showEmail: next as FinalSubmissionData["showEmail"] })}
+                options={["Yes", "No"]}
+              />
+            </div>
           </section>
         </>
       )}

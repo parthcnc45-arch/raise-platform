@@ -42,7 +42,8 @@ const corsOptions: cors.CorsOptions = {
 };
 
 app.use(cors(corsOptions));
-app.use(express.json());
+// 1 MB: a submitted application (rich text summary, track record, portfolio) can be larger than the 100 KB default.
+app.use(express.json({ limit: '1mb' }));
 
 // Global Rate Limiter: Protects against spam scripts, automated console loops, and DDoS
 app.use(globalLimiter);

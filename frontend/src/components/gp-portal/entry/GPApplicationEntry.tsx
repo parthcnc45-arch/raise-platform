@@ -188,7 +188,7 @@ export default function GPApplicationEntry({ initialMode }: { initialMode: Appli
         }),
       });
       const result = await response.json().catch(() => null);
-      const deliveryFailure = getDeliveryFailure(response.status, result?.message);
+      const deliveryFailure = getDeliveryFailure(response.status);
 
       if (deliveryFailure) {
         setNotice(deliveryFailure);

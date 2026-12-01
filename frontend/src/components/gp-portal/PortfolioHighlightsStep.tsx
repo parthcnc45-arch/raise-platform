@@ -62,7 +62,7 @@ export default function PortfolioHighlightsStep({ companies, onChange }: Portfol
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 [&>div]:rounded-2xl [&>div]:border [&>div]:border-slate-200 [&>div]:bg-white [&>div]:p-5 [&>div]:shadow-sm sm:[&>div]:p-6">
       <div>
         <PageTitle>PORTFOLIO HIGHLIGHTS</PageTitle>
         <BodyText>

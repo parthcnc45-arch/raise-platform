@@ -64,6 +64,10 @@ export type FinalSubmissionData = {
   headline: string;
   executiveSummary: string;
   shareDeck: "" | "Yes" | "No";
+  // Permissions from the GP-12 wireframe. They are only asked when the profile is published to the database.
+  allowPerformance: "" | "Yes" | "No";
+  // Optional until the client confirms the scope (change mark CH-13).
+  showEmail: "" | "Yes" | "No";
 };
 
 // Resolves the event name from the different shapes the API can return it in.
