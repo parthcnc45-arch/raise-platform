@@ -106,6 +106,12 @@ app.get(['/api/v1/applications', '/applications'], (_req, res) => {
 
 // Global Error Handler
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (err.type === 'entity.parse.failed' || err.type === 'entity.too.large') {
+    const tooLarge = err.type === 'entity.too.large';
+    return res.status(tooLarge ? 413 : 400).json({
+      success: false, message: tooLarge ? 'Request body is too large.' : 'Invalid JSON request body.',
+    });
+  }
   if (err && err.message && err.message.includes('CORS')) {
     return res.status(403).json({
       success: false,

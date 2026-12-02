@@ -11,6 +11,7 @@ type FinalSubmissionStepProps = {
   companyName: string;
   contactName: string;
   errors: Record<string, string>;
+  onFileChange: (kind: "company_logo" | "headshot", file?: File) => void;
 };
 
 function ImageUploadBox({
@@ -73,7 +74,7 @@ function ImageUploadBox({
         )}
       </p>
 
-      <input ref={input} type="file" accept="image/*" onChange={handleFile} className="hidden" />
+      <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" onChange={handleFile} className="hidden" />
       <button
         type="button"
         onClick={() => input.current?.click()}
@@ -91,23 +92,8 @@ export default function FinalSubmissionStep({
   companyName,
   contactName,
   errors,
+  onFileChange,
 }: FinalSubmissionStepProps) {
-  type ImageKeys = "companyLogoName" | "headshotName";
-  type UrlKeys = "companyLogoUrl" | "headshotUrl";
-
-  // Keeps the selected image in the browser only (blob URL) so it can be previewed
-  const pickImage = (file: File, nameKey: ImageKeys, urlKey: UrlKeys) => {
-    const previous = value[urlKey];
-    if (previous) URL.revokeObjectURL(previous);
-    onChange({ ...value, [nameKey]: file.name, [urlKey]: URL.createObjectURL(file) });
-  };
-
-  const clearImage = (nameKey: ImageKeys, urlKey: UrlKeys) => {
-    const previous = value[urlKey];
-    if (previous) URL.revokeObjectURL(previous);
-    onChange({ ...value, [nameKey]: "", [urlKey]: undefined });
-  };
-
   return (
     <div className="space-y-5 [&>section]:rounded-2xl [&>section]:border [&>section]:border-slate-200 [&>section]:bg-white [&>section]:p-5 [&>section]:shadow-sm sm:[&>section]:p-6">
       {/* EMERGING MANAGER DATABASE */}
@@ -138,40 +124,41 @@ export default function FinalSubmissionStep({
         </div>
       </section>
 
+      <section className="space-y-4">
+        <SectionHeading>LOGO AND HEADSHOT</SectionHeading>
+
+        <BodyText>These images are available to RAISE for internal review.</BodyText>
+        <div className="grid grid-cols-1 items-start gap-8 sm:grid-cols-2">
+          <ImageUploadBox
+            title={`Company Logo for ${companyName}`}
+            emptyLabel="No Logo Uploaded"
+            buttonLabel="Upload Logo"
+            fileName={value.companyLogoName}
+            previewUrl={value.companyLogoUrl}
+            boxClassName="h-28 w-44 object-contain"
+            onPick={(file) => onFileChange("company_logo", file)}
+            onClear={() => onFileChange("company_logo")}
+          />
+
+          <ImageUploadBox
+            title={`Headshot for ${contactName}`}
+            emptyLabel="No Headshot Uploaded"
+            buttonLabel="Upload Headshot"
+            fileName={value.headshotName}
+            previewUrl={value.headshotUrl}
+            boxClassName="h-28 w-28 object-cover"
+            onPick={(file) => onFileChange("headshot", file)}
+            onClear={() => onFileChange("headshot")}
+          />
+        </div>
+      </section>
+
       {value.publishOption === "Yes" && (
         <>
-          <section className="space-y-4">
-            <SectionHeading>EMERGING MANAGER DATABASE DETAILS</SectionHeading>
-
-            <div className="grid grid-cols-1 items-start gap-8 sm:grid-cols-2">
-              <ImageUploadBox
-                title={`Company Logo for ${companyName}`}
-                emptyLabel="No Logo Uploaded"
-                buttonLabel="Upload Logo"
-                fileName={value.companyLogoName}
-                previewUrl={value.companyLogoUrl}
-                boxClassName="h-28 w-44 object-contain"
-                onPick={(file) => pickImage(file, "companyLogoName", "companyLogoUrl")}
-                onClear={() => clearImage("companyLogoName", "companyLogoUrl")}
-              />
-
-              <ImageUploadBox
-                title={`Headshot for ${contactName}`}
-                emptyLabel="No Headshot Uploaded"
-                buttonLabel="Upload Headshot"
-                fileName={value.headshotName}
-                previewUrl={value.headshotUrl}
-                boxClassName="h-28 w-28 object-cover"
-                onPick={(file) => pickImage(file, "headshotName", "headshotUrl")}
-                onClear={() => clearImage("headshotName", "headshotUrl")}
-              />
-            </div>
-          </section>
-
           <section className="space-y-3">
             <SectionHeading>EXECUTIVE SUMMARY</SectionHeading>
             <BodyText>
-              Your headline is the distilled essence of who you are and what you do. In 20 words or less convey to
+              Your headline is the distilled essence of who you are and what you do. In 22 words or fewer, tell
               LPs why they should open and look at your profile.
             </BodyText>
             <div className="space-y-1">
@@ -194,7 +181,7 @@ export default function FinalSubmissionStep({
             <BodyText>
               Please provide a concise summary of your firm below for inclusion in the Emerging Manager Database.
               Provide whatever data you want to share including links to external information as needed, but keep
-              it brief (200 words or less).
+              it brief (250 words or fewer). Both the headline and summary are required.
             </BodyText>
             <RichTextEditor
               ariaLabel="Executive summary"
@@ -202,6 +189,7 @@ export default function FinalSubmissionStep({
               onChange={(html) => onChange({ ...value, executiveSummary: html })}
               minHeight={180}
             />
+            <FieldError message={errors.executiveSummary} />
           </section>
 
           <section className="space-y-3">

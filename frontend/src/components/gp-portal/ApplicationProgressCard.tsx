@@ -3,15 +3,18 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 
+import type { Draft } from "./gpFormApi";
+
 type ApplicationProgressCardProps = {
+  draft: Draft;
   firstName: string;
   eventName?: string | null;
 };
 
-export default function ApplicationProgressCard({ firstName, eventName }: ApplicationProgressCardProps) {
-  const completedSteps = 3;
+export default function ApplicationProgressCard({ firstName, eventName, draft }: ApplicationProgressCardProps) {
+  const completedSteps = draft.progress.lastCompletedStep;
   const totalSteps = 5;
-  const completion = Math.round((completedSteps / totalSteps) * 100);
+  const completion = draft.progress.percentage;
 
   return (
     <section
@@ -24,13 +27,13 @@ export default function ApplicationProgressCard({ firstName, eventName }: Applic
         </p>
         <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">Welcome back, {firstName}</h2>
         <p className="mt-2 max-w-md text-sm leading-6 text-slate-500">
-          Your application has been received. The RAISE team will review your information and email you when there is an update.
+          {draft.submittedAt ? "Your application has been received." : draft.hasSavedDraft ? "Your draft is saved. You can continue where you left off." : "Open the form to start your application."}
         </p>
         <Link
-          href="/gp-application/form"
+          href={draft.submittedAt && !draft.editableAfterSubmission ? "/gp-application/submitted" : "/gp-application/form?step=" + (draft.progress.nextStep ?? 1)}
           className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#116076] transition hover:text-[#0b4455]"
         >
-          View application
+          {draft.editableAfterSubmission ? "Edit application" : draft.submittedAt ? "View submission" : draft.hasSavedDraft ? "Continue application" : "Start application"}
           <ArrowRight className="h-3.5 w-3.5" />
         </Link>
       </div>
@@ -48,7 +51,7 @@ export default function ApplicationProgressCard({ firstName, eventName }: Applic
         >
           <div className="h-full rounded-full bg-[#2d9ab7] transition-[width]" style={{ width: `${completion}%` }} />
         </div>
-        <p className="mt-2 text-[11px] text-slate-500">Step {completedSteps} of {totalSteps} finished</p>
+        <p className="mt-2 text-[11px] text-slate-500">{completedSteps} of {totalSteps} steps finished</p>
       </div>
     </section>
   );

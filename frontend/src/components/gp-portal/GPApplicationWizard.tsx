@@ -7,18 +7,28 @@ import DeckTrackRecordStep, { emptyFund } from "./DeckTrackRecordStep";
 import PortfolioHighlightsStep, { emptyPortfolioCompany } from "./PortfolioHighlightsStep";
 import FinalSubmissionStep from "./FinalSubmissionStep";
 import ProfilePreviewStep from "./ProfilePreviewStep";
-import SubmissionConfirmation from "./SubmissionConfirmation";
+import PortalResource from "./PortalResource";
+import { deleteFile, loadDraft, loadSubmission, saveStep, signedFile, submitForm, uploadFile, type Draft, type FileKind } from "./gpFormApi";
 import { CheckOption, joinEthnicities, parseEthnicities, sectionTitleCls, toList } from "./formUi";
 import type { FinalSubmissionData, PortfolioCompany, TrackRecordData } from "./types";
 
 type GPApplicationWizardProps = {
-  applicantName: string;
   company?: string;
   eventName?: string;
-  email: string;
-  // Kept for the page that renders the wizard. The submission confirmation page now has its own Go to Dashboard button.
-  onGoDashboard?: () => void;
 };
+
+function profileTextErrors(profile: FinalSubmissionData) {
+  const headlineWords = profile.headline.match(/\S+/g)?.length ?? 0;
+  const summaryText = profile.executiveSummary
+    .replace(/<\/?(?:p|div|br|li|ul|ol|blockquote)\b[^>]*>/gi, " ")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&(?:nbsp|#0*160|#x0*a0);/gi, " ");
+  const summaryWords = summaryText.match(/\S+/g)?.length ?? 0;
+  return {
+    headline: !headlineWords ? "Your headline is required." : headlineWords > 22 ? "Use 22 words or fewer for your headline." : "",
+    executiveSummary: !summaryWords ? "Your executive summary is required." : summaryWords > 250 ? "Use 250 words or fewer for your executive summary." : "",
+  };
+}
 
 const STEP_META = [
   { title: "Company Information", subtitle: "Tell RAISE who will represent your firm and provide the relevant background." },
@@ -28,114 +38,105 @@ const STEP_META = [
   { title: "Database Opt-In & Profile", subtitle: "Choose how your profile is shown and add your branding." },
 ] as const;
 
-export default function GPApplicationWizard({
-  applicantName,
-  company,
-  eventName,
-  email,
-}: GPApplicationWizardProps) {
+function withoutId<T extends { id: string }>(row: T) {
+  const { id, ...fields } = row;
+  void id;
+  return fields;
+}
+
+export default function GPApplicationWizard(props: GPApplicationWizardProps) {
+  const step = useSearchParams().get("step");
+  return <PortalResource key={step} load={loadDraft}>{draft => <Wizard {...props} draft={draft} />}</PortalResource>;
+}
+
+function Wizard({ company, eventName, draft }: GPApplicationWizardProps & { draft: Draft }) {
   const router = useRouter();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  // The current page lives in the URL (?step=1..5) so the sidebar submenu can drive it.
-  const stepParam = Number(searchParams.get("step"));
-  const currentStep = Number.isInteger(stepParam) && stepParam >= 1 && stepParam <= 5 ? stepParam - 1 : 0;
-  const goToStep = (step: number) => router.push(`${pathname}?step=${step + 1}`, { scroll: false });
+  const stepParam = Number(useSearchParams().get("step"));
+  const locked = Boolean(draft.submittedAt) && !draft.editableAfterSubmission;
+  const allowed = draft.progress.nextStep ?? 5;
+  const step = Number.isInteger(stepParam) && stepParam >= 1 && stepParam <= allowed ? stepParam : allowed;
+  const currentStep = step - 1;
+  const goToStep = (index: number) => router.push(`${pathname}?step=${index + 1}`, { scroll: false });
+  useEffect(() => {
+    if (locked) router.replace("/gp-application/submitted");
+    else if (stepParam !== step) router.replace(`${pathname}?step=${step}`, { scroll: false });
+  }, [locked, pathname, router, stepParam, step]);
 
-  const [values, setValues] = useState<Record<string, string>>(() => ({
-    firmName: company || "",
-    firstName: applicantName.split(" ")[0] || "",
-    lastName: applicantName.split(" ").slice(1).join(" "),
-    contactEmail: email,
-    presenterOption: "",
-    referredBy: "",
-    title: "",
-    linkedinUrl: "",
-    website: "",
-    headquarters: "",
-    investorBackground: "",
-    partnerMen: "",
-    partnerWomen: "",
-    partnerOtherGender: "",
-    partnerEthnicities: "",
-    ownershipMen: "",
-    ownershipWomen: "",
-    ownershipOtherGender: "",
-    ownershipWhite: "",
-    ownershipBipoc: "",
-    ownershipOtherRace: "",
-    teamAlsoIncludes: "",
-    investmentStages: "",
-    investmentThesis: "",
-    thematicFocus: "",
-    aiYear: "",
-    aiPercent: "",
-    hasGeoFocus: "",
-    geoFocus: "",
-    totalCommittedCapital: "",
-    firstInvestmentYear: "",
-    blindPoolFunds: "",
-    spvs: "",
-    fundraisingTiming: "",
-    targetFundSize: "",
-    minCheckSize: "",
-    expectedFinalClose: "",
-    serviceLegal: "",
-    serviceFundAdmin: "",
-    serviceTax: "",
-    serviceAudit: "",
-    serviceCompliance: "",
-    serviceInsurance: "",
-    hasCfo: "",
-  }));
-
+  const [values, setValues] = useState<Record<string, string>>(() => ({ ...draft.steps[1].answers, ...draft.steps[2].answers }));
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [submissionUnavailable, setSubmissionUnavailable] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const isBusy = busy !== null;
+  const lock = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [previewing, setPreviewing] = useState(false);
   const [errorScrollTick, setErrorScrollTick] = useState(0);
-
-  // Errors found while redirecting from a page that was opened too early (see the guard below)
-  const guardErrors = useRef<{ step: number; errors: Record<string, string> } | null>(null);
-
-  // Clear validation messages whenever the page changes (Back, Next, or the sidebar submenu)
   useEffect(() => {
-    if (guardErrors.current?.step === currentStep) {
-      setErrors(guardErrors.current.errors);
-      guardErrors.current = null;
-      setErrorScrollTick((tick) => tick + 1);
-    } else {
-      setErrors({});
-    }
-  }, [currentStep]);
-
-  // After a failed validation, scroll the first error message into view
-  useEffect(() => {
-    if (errorScrollTick === 0) return;
-    document.querySelector<HTMLElement>("form .text-red-600")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (errorScrollTick) document.querySelector<HTMLElement>("form .text-red-600")?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [errorScrollTick]);
 
   const [trackRecord, setTrackRecord] = useState<TrackRecordData>(() => ({
-    deckFileName: "",
-    performanceOption: "Operating Firm",
-    numberOfFunds: "",
-    funds: Array.from({ length: 10 }, (_, i) => emptyFund(`fund-${i}`)),
-    supplementalInfo: "",
+    ...draft.steps[3].answers,
+    performanceOption: draft.steps[3].answers.performanceOption || "Operating Firm",
+    deckFileName: draft.files.deck?.original_file_name ?? "",
+    funds: Array.from({ length: 10 }, (_, i) => ({ ...emptyFund(`fund-${i}`), ...draft.steps[3].funds[i] })),
   }));
-
   const [portfolioCompanies, setPortfolioCompanies] = useState<PortfolioCompany[]>(() =>
-    Array.from({ length: 3 }, (_, i) => emptyPortfolioCompany(`portfolio-${i}`))
+    Array.from({ length: 3 }, (_, i) => ({ ...emptyPortfolioCompany(`portfolio-${i}`), ...draft.steps[4].portfolioCompanies[i] }))
   );
-
   const [finalSubmission, setFinalSubmission] = useState<FinalSubmissionData>(() => ({
-    publishOption: "Yes",
-    companyLogoName: "",
-    headshotName: "",
-    headline: "",
-    executiveSummary: "",
-    shareDeck: "",
-    allowPerformance: "",
-    showEmail: "",
+    ...draft.steps[5].answers, publishOption: draft.steps[5].answers.publishOption || "Yes",
+    companyLogoName: draft.files.company_logo?.original_file_name ?? "", headshotName: draft.files.headshot?.original_file_name ?? "",
   }));
+  const [images, setImages] = useState({ company_logo: draft.files.company_logo?.id, headshot: draft.files.headshot?.id });
+  const [previewError, setPreviewError] = useState(false);
+  const [deckUploadPercent, setDeckUploadPercent] = useState<number | null>(null);
+  const [previewAttempt, setPreviewAttempt] = useState(0);
+  useEffect(() => {
+    if (step !== 5 || locked) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    for (const kind of ["company_logo", "headshot"] as const) {
+      if (!images[kind]) continue;
+      signedFile(kind, signal).then(({ url }) => {
+        if (!signal.aborted) setFinalSubmission(current => ({ ...current, [kind === "company_logo" ? "companyLogoUrl" : "headshotUrl"]: url }));
+      }).catch(() => { if (!signal.aborted) setPreviewError(true); });
+    }
+    return () => controller.abort();
+  }, [step, images, previewAttempt, locked, previewing]);
+
+  const run = async (label: string, action: () => Promise<void>, onError: (message: string) => void = setNotice) => {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(label);
+    setNotice("");
+    try { await action(); }
+    catch (error) { if (mounted.current) onError(error instanceof Error ? error.message : "The request failed. Please try again."); }
+    finally { lock.current = false; if (mounted.current) setBusy(null); }
+  };
+
+  const changeFile = (kind: FileKind, file?: File) => run(file ? "Uploading file…" : "Removing file…", async () => {
+    const showProgress = kind === "deck" && file;
+    if (showProgress) {
+      setErrors(current => ({ ...current, deck: "" }));
+      setDeckUploadPercent(0);
+    }
+    const result = file ? await uploadFile(kind, file, showProgress ? setDeckUploadPercent : undefined)
+      .finally(() => { if (showProgress && mounted.current) setDeckUploadPercent(null); }) : undefined;
+    if (!file) await deleteFile(kind);
+    if (!mounted.current) return;
+    if (kind === "deck") {
+      setTrackRecord(current => ({ ...current, deckFileName: result?.name ?? "" }));
+      setErrors(current => ({ ...current, deck: "" }));
+    } else {
+      const logo = kind === "company_logo";
+      setPreviewError(false);
+      setFinalSubmission(current => ({ ...current, [logo ? "companyLogoName" : "headshotName"]: result?.name ?? "", [logo ? "companyLogoUrl" : "headshotUrl"]: undefined }));
+      setImages(current => ({ ...current, [kind]: result?.id }));
+    }
+  }, kind === "deck" ? message => setErrors(current => ({ ...current, deck: message })) : setNotice);
 
   const updateValue = (name: string, value: string) => {
     setValues((current) => ({ ...current, [name]: value }));
@@ -222,7 +223,9 @@ export default function GPApplicationWizard({
         nextErrors.publishOption = "Emerging Manager Database choice is required.";
       }
       if (finalSubmission.publishOption === "Yes") {
-        if (!finalSubmission.headline.trim()) nextErrors.headline = "Your headline is required.";
+        const textErrors = profileTextErrors(finalSubmission);
+        if (textErrors.headline) nextErrors.headline = textErrors.headline;
+        if (textErrors.executiveSummary) nextErrors.executiveSummary = textErrors.executiveSummary;
         if (!finalSubmission.shareDeck) nextErrors.shareDeck = "Deck share settings required.";
         if (!finalSubmission.allowPerformance) nextErrors.allowPerformance = "Fund performance visibility setting required.";
       }
@@ -230,48 +233,54 @@ export default function GPApplicationWizard({
     return nextErrors;
   };
 
-  // A page can be opened from the sidebar menu or the address bar, so make sure every earlier page is complete.
-  // If one is not, go back to the first incomplete page and show its errors.
-  useEffect(() => {
-    for (let step = 0; step < currentStep; step += 1) {
-      const stepErrors = collectErrors(step);
-      if (Object.keys(stepErrors).length > 0) {
-        guardErrors.current = { step, errors: stepErrors };
-        // replace (not push) so the Back button does not return to the page that was opened too early
-        router.replace(`${pathname}?step=${step + 1}`, { scroll: false });
-        return;
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentStep]);
-
   const validateStep = () => {
     const nextErrors = collectErrors(currentStep);
     setErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   };
 
-  // Application persistence is disabled. Keep answers only in React state for this open page session.
-  const submitApplication = () => setSubmissionUnavailable(true);
-
+  const persist = (complete: boolean) => {
+    let answers: Record<string, string>;
+    let rows: object = {};
+    if (step === 1 || step === 2) {
+      answers = Object.fromEntries(Object.keys(draft.steps[step].answers).map(key => [key, values[key] ?? ""]));
+    } else if (step === 3) {
+      const { performanceOption, numberOfFunds, supplementalInfo } = trackRecord;
+      answers = { performanceOption, numberOfFunds, supplementalInfo };
+      rows = { funds: trackRecord.funds.slice(0, Number(numberOfFunds) || 0).map(withoutId) };
+    } else if (step === 4) {
+      answers = {};
+      const companies = portfolioCompanies.map(withoutId);
+      // Keep positions up to the last populated highlight.
+      const last = companies.reduce((end, row, i) => Object.values(row).some(v => v.trim()) ? i + 1 : end, 0);
+      rows = { portfolioCompanies: companies.slice(0, last) };
+    } else {
+      const { publishOption, headline, executiveSummary, shareDeck, allowPerformance, showEmail } = finalSubmission;
+      answers = publishOption === "No" ? { publishOption } : { publishOption, headline, executiveSummary, shareDeck, allowPerformance, showEmail };
+    }
+    return saveStep(step, { answers, complete, ...rows });
+  };
+  const submit = async () => {
+    try {
+      await submitForm();
+    } catch (error) {
+      // A submission can commit even if its response is lost.
+      const status = await loadSubmission().catch(() => null);
+      if (!status?.submitted || draft.submittedAt) throw error;
+    }
+    if (mounted.current) router.replace("/gp-application/submitted");
+  };
   const handleNext = (e: FormEvent) => {
     e.preventDefault();
-    if (!validateStep()) {
-      setErrorScrollTick((tick) => tick + 1);
-      return;
-    }
-    if (currentStep === 4) {
-      if (finalSubmission.publishOption === "Yes") {
-        // Publishing to the Emerging Manager Database goes through the Profile Review page first
-        setPreviewing(true);
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      } else {
-        submitApplication();
-      }
-    } else {
-      goToStep(currentStep + 1);
+    if (!validateStep()) { setErrorScrollTick(tick => tick + 1); return; }
+    void run("", async () => {
+      await persist(true);
+      if (!mounted.current) return;
+      if (step < 5) goToStep(currentStep + 1);
+      else if (finalSubmission.publishOption === "Yes") setPreviewing(true);
+      else await submit();
       window.scrollTo({ top: 0, behavior: "smooth" });
-    }
+    });
   };
 
   const handleBack = () => {
@@ -281,17 +290,7 @@ export default function GPApplicationWizard({
 
   const displayCompany = (values.firmName || company || "CODEANDCORE").toUpperCase().replace(/\s+/g, "");
 
-  if (submissionUnavailable) {
-    return (
-      <SubmissionConfirmation
-        state="unavailable"
-        onBack={() => {
-          setSubmissionUnavailable(false);
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        }}
-      />
-    );
-  }
+  if (locked || step !== stepParam) return <p role="status" className="p-6">Opening application…</p>;
 
   if (previewing) {
     return (
@@ -305,7 +304,9 @@ export default function GPApplicationWizard({
           setPreviewing(false);
           window.scrollTo({ top: 0, behavior: "smooth" });
         }}
-        onSubmit={submitApplication}
+        onSubmit={() => void run("Submitting…", submit)}
+        submitting={isBusy}
+        error={notice}
       />
     );
   }
@@ -344,6 +345,7 @@ export default function GPApplicationWizard({
         onSubmit={handleNext}
         className=""
       >
+        <fieldset disabled={isBusy} inert={isBusy} className="min-w-0">
         {/* ==================== PAGE 1 OF 5 ==================== */}
         {currentStep === 0 && (
           <div className="space-y-5 [&>div]:rounded-2xl [&>div]:border [&>div]:border-slate-200 [&>div]:bg-white [&>div]:p-5 [&>div]:shadow-sm sm:[&>div]:p-6">
@@ -353,8 +355,7 @@ export default function GPApplicationWizard({
                 WELCOME {displayCompany}
               </h1>
               <p className="text-[#333333] text-xs leading-relaxed">
-                You can preview your {eventName || "RAISE"} application. Saving and submission are currently unavailable.
-                Leaving or refreshing the form clears your answers.
+                Complete your {eventName || "RAISE"} application. Save for Later keeps an unfinished step so you can return to it.
               </p>
             </div>
 
@@ -787,6 +788,7 @@ export default function GPApplicationWizard({
         {/* ==================== PAGE 3 OF 5 ==================== */}
         {currentStep === 2 && (
           <DeckTrackRecordStep
+            uploadPercent={deckUploadPercent}
             value={trackRecord}
             onChange={(next) => {
               setTrackRecord(next);
@@ -795,6 +797,16 @@ export default function GPApplicationWizard({
                 deck: next.deckFileName ? "" : current.deck,
                 numberOfFunds: next.numberOfFunds ? "" : current.numberOfFunds,
               }));
+            }}
+            onFileChange={file => void changeFile("deck", file)}
+            onViewDeck={() => {
+              const tab = window.open("about:blank", "_blank");
+              if (!tab) { setNotice("Allow the browser to open the deck in a new tab."); return; }
+              tab.opener = null;
+              void run("Opening deck…", async () => {
+                try { const { url } = await signedFile("deck"); tab.location.replace(url); }
+                catch (error) { tab.close(); throw error; }
+              });
             }}
             deckError={errors.deck}
             countError={errors.numberOfFunds}
@@ -809,14 +821,16 @@ export default function GPApplicationWizard({
         {/* ==================== PAGE 5 OF 5 ==================== */}
         {currentStep === 4 && (
           <FinalSubmissionStep
+            onFileChange={changeFile}
             value={finalSubmission}
             onChange={(next) => {
               setFinalSubmission(next);
-              // clear an error as soon as its field is filled in
+              const textErrors = profileTextErrors(next);
               setErrors((current) => ({
                 ...current,
                 publishOption: next.publishOption ? "" : current.publishOption,
-                headline: next.headline.trim() ? "" : current.headline,
+                headline: current.headline && textErrors.headline,
+                executiveSummary: current.executiveSummary && textErrors.executiveSummary,
                 shareDeck: next.shareDeck ? "" : current.shareDeck,
                 allowPerformance: next.allowPerformance ? "" : current.allowPerformance,
               }));
@@ -827,6 +841,7 @@ export default function GPApplicationWizard({
           />
         )}
 
+        {previewError && step === 5 && <p className="mt-3 text-sm" role="status">Could not load the image preview. <button type="button" className="underline" onClick={() => { setPreviewError(false); setPreviewAttempt(n => n + 1); }}>Retry preview</button></p>}
         {/* ==================== BOTTOM ACTION BUTTONS ==================== */}
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div>
@@ -841,8 +856,11 @@ export default function GPApplicationWizard({
             )}
             <button
               type="button"
-              disabled
-              className="cursor-not-allowed rounded-lg border border-slate-300 bg-slate-100 px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500 shadow-sm"
+              onClick={() => void run("Saving…", async () => {
+                await persist(false);
+                if (mounted.current) router.push("/gp-application/overview");
+              })}
+              className="hover:bg-slate-200 rounded-lg border border-slate-300 bg-slate-100 px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500 shadow-sm"
             >
               Save for Later
             </button>
@@ -854,13 +872,16 @@ export default function GPApplicationWizard({
               className="rounded-lg bg-[#2d9ab7] px-7 py-2.5 text-xs font-semibold uppercase tracking-wide text-white shadow-sm transition hover:bg-[#258399] focus:outline-none focus:ring-2 focus:ring-[#2d9ab7]/40"
             >
               {currentStep < 4
-                ? "Continue"
+                ? "Save & Continue"
                 : finalSubmission.publishOption === "Yes"
                   ? "Preview Profile"
                   : "Submit Application"}
             </button>
           </div>
         </div>
+        </fieldset>
+        {busy && <p role="status" className="mt-3 text-sm text-slate-600">{busy}</p>}
+        {notice && <p role="alert" className="mt-3 text-sm text-red-700">{notice}</p>}
       </form>
     </div>
   );

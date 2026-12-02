@@ -21,37 +21,40 @@ import {
 // Helpers shared with the pages that display the saved HTML
 // ---------------------------------------------------------------------------
 
-const BLOCKED_TAGS = new Set(["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "LINK", "META", "FORM", "INPUT", "BUTTON"]);
+const formattingTags = new Set(["P", "BR", "DIV", "SPAN", "B", "STRONG", "I", "EM", "U", "S", "UL", "OL", "LI", "BLOCKQUOTE", "FONT", "A"]);
+const formattingStyles = ["font-family", "font-size", "font-weight", "font-style", "color", "background-color", "text-align", "text-decoration-line", "margin-left", "padding-left"];
 
-// Removes anything that could run code (scripts, event handlers, javascript: links).
+// Rebuild saved markup using only the formatting supported by the editor.
 export function sanitizeHtml(html: string): string {
-  if (typeof window === "undefined" || !html) return "";
-  const doc = new DOMParser().parseFromString(html, "text/html");
+  if (typeof document === "undefined" || !html) return "";
+  const source = document.createElement("template");
+  source.innerHTML = html;
+  const output = document.createElement("div");
 
-  const walk = (node: Element) => {
-    Array.from(node.children).forEach((child) => {
-      if (BLOCKED_TAGS.has(child.tagName)) {
-        child.remove();
-        return;
+  const copy = (parent: HTMLElement, node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) { parent.append(node.textContent ?? ""); return; }
+    if (!(node instanceof HTMLElement) || ["SCRIPT", "STYLE", "TEMPLATE"].includes(node.tagName)) return;
+    let target = parent;
+    if (formattingTags.has(node.tagName)) {
+      target = document.createElement(node.tagName.toLowerCase());
+      for (const key of formattingStyles) target.style.setProperty(key, node.style.getPropertyValue(key));
+      const href = node.getAttribute("href")?.trim();
+      if (node.tagName === "A" && href && /^(https?:\/\/|mailto:)/i.test(href)) {
+        target.setAttribute("href", href);
+        target.setAttribute("target", "_blank");
+        target.setAttribute("rel", "noopener noreferrer");
       }
-      Array.from(child.attributes).forEach((attr) => {
-        const name = attr.name.toLowerCase();
-        const val = attr.value.trim().toLowerCase();
-        if (name.startsWith("on")) child.removeAttribute(attr.name);
-        else if ((name === "href" || name === "src") && !/^(https?:|mailto:|#)/.test(val)) {
-          child.removeAttribute(attr.name);
+      if (node.tagName === "FONT") {
+        for (const attr of ["color", "face", "size"]) {
+          if (node.hasAttribute(attr)) target.setAttribute(attr, node.getAttribute(attr)!);
         }
-      });
-      if (child.tagName === "A") {
-        child.setAttribute("target", "_blank");
-        child.setAttribute("rel", "noopener noreferrer");
       }
-      walk(child);
-    });
+      parent.append(target);
+    }
+    node.childNodes.forEach(child => copy(target, child));
   };
-
-  walk(doc.body);
-  return doc.body.innerHTML;
+  source.content.childNodes.forEach(node => copy(output, node));
+  return output.innerHTML;
 }
 
 export const htmlToTextLength = (html: string) =>

@@ -15,6 +15,7 @@ type ProfilePreviewStepProps = {
   onSubmit: () => void;
   // True while the submission request is running: the button is disabled so a double click cannot submit twice.
   submitting?: boolean;
+  error?: string;
 };
 
 const FUND_TYPE_LABELS: Record<string, string> = {
@@ -46,6 +47,7 @@ export default function ProfilePreviewStep({
   onBack,
   onSubmit,
   submitting = false,
+  error,
 }: ProfilePreviewStepProps) {
   // Final confirmation (GP-13 wireframe): the profile can only be submitted once the person ticks this box.
   const [confirmed, setConfirmed] = useState(false);
@@ -109,7 +111,7 @@ export default function ProfilePreviewStep({
         </h1>
         <p className="mt-3 rounded-xl border border-[#cfe3e8] bg-[#ebf6f8] px-4 py-3 text-xs leading-relaxed text-[#315868]">
           Review your profile below. Select Back to edit your answers while the form is open.
-          Submission is currently unavailable.
+          Confirm your review below to submit your application.
         </p>
       </div>
 
@@ -236,12 +238,13 @@ export default function ProfilePreviewStep({
           >
             I confirm that I have reviewed the application information and want to submit it for RAISE review.
           </CheckOption>
-          <FieldError message={confirmError} />
+          <FieldError message={confirmError || error} />
         </div>
 
         <div className="flex items-center justify-between gap-3">
           <button
             type="button"
+            disabled={submitting}
             onClick={onBack}
             className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-700 shadow-sm transition hover:bg-slate-50"
           >

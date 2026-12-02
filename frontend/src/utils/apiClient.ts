@@ -7,12 +7,12 @@ const getApiBaseUrl = () => {
   return url;
 };
 
-const API_BASE_URL = getApiBaseUrl();
+export const API_BASE_URL = getApiBaseUrl();
 
-export const apiClient = async (endpoint: string, options: RequestInit = {}) => {
+export const getApiHeaders = (initialHeaders?: HeadersInit) => {
   const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
 
-  const headers = new Headers(options.headers);
+  const headers = new Headers(initialHeaders);
   if (!headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
@@ -21,6 +21,11 @@ export const apiClient = async (endpoint: string, options: RequestInit = {}) => 
     headers.set('Authorization', `Bearer ${token}`);
   }
 
+  return headers;
+};
+
+export const apiClient = async (endpoint: string, options: RequestInit = {}) => {
+  const headers = getApiHeaders(options.headers);
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
 
   const response = await fetch(`${API_BASE_URL}${cleanEndpoint}`, {

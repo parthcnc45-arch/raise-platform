@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
-import { CircleCheck, FileText, RefreshCw, Trash2, Upload, X } from "lucide-react";
+import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { CircleCheck, FileText, RefreshCw, Trash2, Upload } from "lucide-react";
 import PerformanceMetricsModal from "./PerformanceMetricsModal";
 import InfoModal from "./InfoModal";
 import {
@@ -14,11 +14,15 @@ import {
   inputCls,
 } from "./formUi";
 import RichTextEditor from "./RichTextEditor";
+import { DECK_LIMIT_MIB } from "./gpFormApi";
 import type { TrackRecordData, TrackRecordFund } from "./types";
 
 type DeckTrackRecordStepProps = {
+  uploadPercent: number | null;
   value: TrackRecordData;
   onChange: (next: TrackRecordData) => void;
+  onFileChange: (file?: File) => void;
+  onViewDeck: () => void;
   deckError?: string;
   countError?: string;
 };
@@ -61,82 +65,26 @@ const fundFields: Array<{ key: keyof TrackRecordFund; label: string }> = [
   { key: "netIrr", label: "Net IRR (%):" },
 ];
 
-// Local-only upload simulation: the file is not sent anywhere yet, but the progress UI matches the live portal.
-type UploadState = { fileName: string; total: number; loaded: number; speed: number };
-
-const formatBytes = (bytes: number) => {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(bytes >= 10 * 1024 * 1024 ? 0 : 1)} MB`;
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-};
-
-export default function DeckTrackRecordStep({ value, onChange, deckError, countError }: DeckTrackRecordStepProps) {
+export default function DeckTrackRecordStep({ value, onChange, onFileChange, onViewDeck, deckError, countError, uploadPercent }: DeckTrackRecordStepProps) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [metricsOpen, setMetricsOpen] = useState(false);
   const [deckAccessOpen, setDeckAccessOpen] = useState(false);
   const [trackAccessOpen, setTrackAccessOpen] = useState(false);
-  const [upload, setUpload] = useState<UploadState | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [fileNotice, setFileNotice] = useState("");
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-  // Always points at the latest props so the timer callback never uses stale data
-  const latest = useRef({ value, onChange });
-  useEffect(() => {
-    latest.current = { value, onChange };
-  });
-
-  const stopTimer = () => {
-    if (timer.current) clearInterval(timer.current);
-    timer.current = null;
-  };
-  useEffect(() => stopTimer, []);
-
-  const startUpload = (file: File) => {
-    stopTimer();
-    // Simulated transfer takes between 2 and 8 seconds depending on the file size
-    const seconds = Math.min(8, Math.max(2, file.size / (1024 * 1024)));
-    const speed = file.size / seconds;
-    const startedAt = Date.now();
-    setUpload({ fileName: file.name, total: file.size, loaded: 0, speed });
-
-    timer.current = setInterval(() => {
-      const loaded = Math.min(file.size, ((Date.now() - startedAt) / 1000) * speed);
-      if (loaded >= file.size) {
-        stopTimer();
-        setUpload(null);
-        latest.current.onChange({ ...latest.current.value, deckFileName: file.name });
-      } else {
-        setUpload({ fileName: file.name, total: file.size, loaded, speed });
-      }
-    }, 100);
-  };
-
-  const cancelUpload = () => {
-    stopTimer();
-    setUpload(null);
-  };
 
   const rowCount = /^\d+$/.test(value.numberOfFunds) ? Number(value.numberOfFunds) : 0;
 
-  // Only PDF decks are accepted, whether the file is chosen with the button or dropped on the card.
-  const acceptFile = (file: File | undefined) => {
-    if (!file) return;
-    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
-      setFileNotice("Please choose a PDF file.");
-      return;
-    }
-    setFileNotice("");
-    startUpload(file);
-  };
-
   const handleFile = (event: ChangeEvent<HTMLInputElement>) => {
-    acceptFile(event.target.files?.[0]);
+    const file = event.target.files?.[0];
+    if (file) onFileChange(file);
     event.target.value = "";
   };
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragging(false);
-    if (!upload) acceptFile(event.dataTransfer.files?.[0]);
+    const file = event.dataTransfer.files[0];
+    if (file) onFileChange(file);
   };
 
   const updateFund = (index: number, field: keyof TrackRecordFund, fieldValue: string) =>
@@ -167,53 +115,25 @@ export default function DeckTrackRecordStep({ value, onChange, deckError, countE
         <div
           onDragOver={(event) => {
             event.preventDefault();
-            if (!upload) setDragging(true);
+            setDragging(true);
           }}
           onDragLeave={() => setDragging(false)}
           onDrop={handleDrop}
           className={`rounded-xl border-2 border-dashed p-4 transition sm:p-5 ${
-            dragging
+            dragging || uploadPercent !== null
               ? "border-[#2d9ab7] bg-[#ebf6f8]"
-              : value.deckFileName && !upload
+              : value.deckFileName
                 ? "border-emerald-200 bg-emerald-50/40"
                 : "border-slate-300 bg-slate-50/70"
           }`}
         >
-          {upload ? (
-            /* Uploading */
-            <div role="status" aria-live="polite" className="space-y-3">
-              <div className="flex items-center gap-3">
-                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#ebf6f8] text-[#116076]">
-                  <FileText className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-semibold text-slate-800">{upload.fileName}</p>
-                  <p className="text-[11px] text-slate-500">
-                    {formatBytes(upload.loaded)} of {formatBytes(upload.total)} · {Math.round(upload.speed / 1024)} KB/s ·{" "}
-                    {Math.max(1, Math.ceil((upload.total - upload.loaded) / upload.speed))}s remaining
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={cancelUpload}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" /> Cancel
-                </button>
+          {uploadPercent !== null ? (
+            <div className="space-y-2 text-sm font-medium text-[#116076]">
+              <div className="flex justify-between gap-3">
+                <span>{uploadPercent === 100 ? "Finishing upload…" : "Uploading deck…"}</span>
+                <span>{uploadPercent}%</span>
               </div>
-              <div className="flex items-center gap-3">
-                <div
-                  role="progressbar"
-                  aria-label="Deck upload progress"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={Math.round((upload.loaded / upload.total) * 100)}
-                  className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200"
-                >
-                  <div className="h-full rounded-full bg-[#2d9ab7] transition-[width] duration-100" style={{ width: `${Math.round((upload.loaded / upload.total) * 100)}%` }} />
-                </div>
-                <span className="w-10 text-right text-xs font-bold text-slate-700">{Math.round((upload.loaded / upload.total) * 100)}%</span>
-              </div>
+              <progress aria-label="Fundraising deck upload" value={uploadPercent} max={100} className="block h-2 w-full accent-[#2d9ab7]" />
             </div>
           ) : value.deckFileName ? (
             /* Uploaded */
@@ -222,7 +142,7 @@ export default function DeckTrackRecordStep({ value, onChange, deckError, countE
                 <FileText className="h-5 w-5" aria-hidden="true" />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-semibold text-slate-800">{value.deckFileName}</p>
+                <button type="button" onClick={onViewDeck} className="block truncate text-[13px] font-semibold text-[#116076] underline">{value.deckFileName}</button>
                 <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
                   <CircleCheck className="h-3.5 w-3.5" aria-hidden="true" /> Deck uploaded
                 </p>
@@ -237,7 +157,7 @@ export default function DeckTrackRecordStep({ value, onChange, deckError, countE
                 </button>
                 <button
                   type="button"
-                  onClick={() => onChange({ ...value, deckFileName: "" })}
+                  onClick={() => onFileChange()}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Remove
@@ -252,7 +172,7 @@ export default function DeckTrackRecordStep({ value, onChange, deckError, countE
               </span>
               <div className="flex-1">
                 <p className="text-[13px] font-semibold text-slate-800">No deck uploaded yet</p>
-                <p className="text-[11px] text-slate-500">Drag and drop a PDF here, or choose a file. PDF format only.</p>
+                <p className="text-[11px] text-slate-500">Drag and drop a PDF here, or choose a file up to {DECK_LIMIT_MIB} MiB.</p>
               </div>
               <button
                 type="button"
@@ -264,7 +184,7 @@ export default function DeckTrackRecordStep({ value, onChange, deckError, countE
             </div>
           )}
         </div>
-        {fileNotice && <p role="alert" className="text-[11px] font-medium text-red-600">{fileNotice}</p>}
+
       </section>
 
       {/* TRACK RECORD */}

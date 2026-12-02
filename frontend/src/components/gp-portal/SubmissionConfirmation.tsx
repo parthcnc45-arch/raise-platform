@@ -46,7 +46,7 @@ const CONTENT: Record<SubmissionState, { title: string; body: string }> = {
 };
 
 const STEPS = [
-  { title: "Confirmation email", text: "The application email receives submission confirmation." },
+  { title: "Submission reference", text: "Keep the reference on this page for any questions about your application." },
   { title: "RAISE reviews your application", text: "Qualification is controlled by the RAISE team." },
   { title: "Publication is separate", text: "If eligible and opted in, RAISE may publish the profile to the LP Portal." },
 ];

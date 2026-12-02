@@ -2,6 +2,8 @@
 
 import { Building2, LogOut, Mail, ShieldCheck, UserRound } from "lucide-react";
 import type { GPApplication } from "./types";
+import PortalResource from "./PortalResource";
+import { loadOverview } from "./gpFormApi";
 import ApplicationProgressCard from "./ApplicationProgressCard";
 
 type GPOverviewContentProps = {
@@ -31,13 +33,14 @@ export default function GPOverviewContent({ application, email, onSignOut }: GPO
         <div className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-600 shadow-sm sm:inline-flex"><ShieldCheck className="h-4 w-4 text-emerald-600" /> Secure session</div>
       </header>
 
-      <ApplicationProgressCard firstName={greetingName} eventName={event} />
+      <PortalResource load={loadOverview}>{({ draft, status }) => <>
+      <ApplicationProgressCard firstName={greetingName} eventName={event} draft={draft} />
 
       <section className="grid gap-3.5 sm:grid-cols-3">
         {[
-          { label: "Application status", value: "Under Evaluation", note: "We’ll email you when there’s an update." },
+          { label: "Application status", value: status.submitted ? (status.qualification === "qualified" ? "Qualified" : status.qualification === "not_qualified" ? "Not qualified" : "Under Evaluation") : draft.hasSavedDraft ? "In progress" : "Not started", note: status.submitted ? "Your application has been received." : "Complete the five application steps." },
           { label: "Event", value: event || "Event name unavailable", note: "Your GP application event" },
-          { label: "Profile visibility", value: "Not published", note: "RAISE controls publishing" },
+          { label: "Profile visibility", value: status.publication === "published" ? "Published" : "Not published", note: "RAISE controls publishing" },
         ].map(({ label, value, note }) => (
           <div key={label} className="min-w-0 rounded-[13px] border border-slate-200 bg-white px-[18px] py-4 shadow-sm">
             <p className="text-[10px] font-medium text-slate-500">{label}</p>
@@ -47,9 +50,11 @@ export default function GPOverviewContent({ application, email, onSignOut }: GPO
         ))}
       </section>
 
+      </>}</PortalResource>
+
       <section className="grid gap-6">
         <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm">
-          <div className="border-b border-slate-100 px-5 py-4 sm:px-6"><h3 className="text-sm font-bold text-slate-900">Application overview</h3><p className="mt-1 text-xs text-slate-500">The details submitted with your GP application</p></div>
+          <div className="border-b border-slate-100 px-5 py-4 sm:px-6"><h3 className="text-sm font-bold text-slate-900">Application overview</h3><p className="mt-1 text-xs text-slate-500">Registration details for your GP application</p></div>
           <div className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
             <div className="rounded-xl bg-slate-50 p-4"><div className="flex items-center gap-2 text-xs font-medium text-slate-500"><UserRound className="h-4 w-4 text-blue-600" /> Applicant</div><p className="mt-2 text-sm font-semibold text-slate-900">{fullName}</p></div>
             <div className="rounded-xl bg-slate-50 p-4"><div className="flex items-center gap-2 text-xs font-medium text-slate-500"><Building2 className="h-4 w-4 text-blue-600" /> Company / Firm</div><p className="mt-2 text-sm font-semibold text-slate-900">{application?.company || "—"}</p></div>

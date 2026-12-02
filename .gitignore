@@ -34,5 +34,7 @@ Thumbs.db
 
 #
 migrations
+!backend/supabase/migrations/
+backend/supabase/.temp/
 db
 RAISE-Final-Wireframes-Nov24

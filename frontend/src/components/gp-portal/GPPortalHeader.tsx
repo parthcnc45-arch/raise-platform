@@ -124,7 +124,7 @@ export default function GPPortalHeader({
                   4. Can I save my application and return later?
                 </h3>
                 <p className="mt-1">
-                  Application answers are not saved yet. Complete the form in one visit; leaving or refreshing the page clears your answers.
+                  Select Save for Later to keep an unfinished step, or Save &amp; Continue to finish a step. Use your portal link to return to your saved answers.
                 </p>
               </div>
 

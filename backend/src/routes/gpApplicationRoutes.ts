@@ -1,4 +1,5 @@
 import express from 'express';
+import gpFormRoutes from './gpFormRoutes.js';
 import {
   createGpApplication,
   requestGpAccessLink,
@@ -36,6 +37,7 @@ router.post('/session/logout', logoutGpSession as any);
 
 // Application submission and its status (shown on the Submission Confirmation page)
 router.get('/session/submission', requireGpSession as any, getGpSubmission as any);
+router.use('/session', gpFormRoutes);
 
 // Firm users: collaborators who sign in with their own magic link. Only the owner can change the list.
 router.get('/session/firm-users', requireGpSession as any, listFirmUsers as any);
