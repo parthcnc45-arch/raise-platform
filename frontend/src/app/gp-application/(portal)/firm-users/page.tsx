@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import Link from "next/link";
-import { ArrowLeft, Send } from "lucide-react";
+import { Send } from "lucide-react";
 import { apiClient } from "@/utils/apiClient";
+import GPPortalLoader from "@/components/gp-portal/GPPortalLoader";
 
 type Member = { id: string; email: string; addedAt: string; accessed: boolean; lastAccessedAt: string | null };
 type Notice = { tone: "success" | "warning" | "error"; text: string };
@@ -163,7 +163,6 @@ export default function FirmUsersPage() {
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Manage Firm Users</h1>
           <p className="mt-1 text-sm text-slate-500">Invite authorized collaborators to work on the same firm application.</p>
         </div>
-        <span className="rounded-full bg-[#ebf6f8] px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[1.1px] text-[#116076]">GP Workspace</span>
       </header>
 
       {notice && (
@@ -183,7 +182,7 @@ export default function FirmUsersPage() {
           {loadError ? (
             <p role="alert" className="mt-4 text-xs font-medium text-red-600">{loadError}</p>
           ) : !data ? (
-            <p className="mt-4 text-xs text-slate-500">Loading firm users…</p>
+            <GPPortalLoader label="Loading firm users…" className="mt-4 min-h-0 py-6" />
           ) : (
             <ul className="mt-4 divide-y divide-slate-100 rounded-xl border border-slate-200">
               <li className="flex flex-wrap items-center gap-3 px-4 py-3.5">
@@ -282,12 +281,6 @@ export default function FirmUsersPage() {
           </p>
         </div>
       </section>
-
-      <div className="flex flex-wrap justify-between gap-3">
-        <Link href="/gp-application/overview" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50">
-          <ArrowLeft className="h-4 w-4" /> Application overview
-        </Link>
-      </div>
 
       {pendingRemoval && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4" onMouseDown={(event) => event.target === event.currentTarget && setPendingRemoval(null)}>

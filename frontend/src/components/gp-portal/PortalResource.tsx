@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
+import GPPortalLoader from "./GPPortalLoader";
 
 export default function PortalResource<T>({ load, children }: {
   load: (signal: AbortSignal) => Promise<T>;
@@ -18,7 +19,7 @@ export default function PortalResource<T>({ load, children }: {
     });
     return () => controller.abort();
   }, [load, attempt]);
-  if (!result) return <p role="status" className="p-6 text-sm text-slate-600">Loading your application…</p>;
+  if (!result) return <GPPortalLoader label="Loading your application…" />;
   if ("error" in result) return (
     <div className="space-y-3 p-6 text-sm">
       <p role="alert">{result.error}</p>

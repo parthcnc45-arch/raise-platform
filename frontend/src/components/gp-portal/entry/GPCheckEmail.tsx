@@ -88,7 +88,9 @@ export default function GPCheckEmail() {
         </nav>
 
         {snapshot === undefined ? (
-          <div className="h-40 rounded-[15px] border border-[#d8e4e8] bg-white" role="status" aria-label="Loading email confirmation" />
+          <div className="flex h-40 items-center justify-center rounded-[15px] border border-[#d8e4e8] bg-white">
+            <div className="h-7 w-7 animate-spin rounded-full border-[2.5px] border-[#2d9ab7] border-t-transparent" role="status" aria-label="Loading email confirmation" />
+          </div>
         ) : !request ? (
           <section className="rounded-[15px] border border-[#d8e4e8] bg-white p-6 sm:p-9">
             <h1 className="text-2xl font-semibold">Request an application link</h1>

@@ -10,13 +10,10 @@ import GPPortalFooter from "@/components/gp-portal/GPPortalFooter";
 import type { GPApplication } from "@/components/gp-portal/types";
 import { getEventName } from "@/components/gp-portal/types";
 import { GPPortalProvider } from "@/components/gp-portal/GPPortalContext";
+import GPPortalLoader from "@/components/gp-portal/GPPortalLoader";
 
 function LoadingView() {
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50" role="status" aria-label="Loading application">
-      <div className="h-8 w-8 animate-spin rounded-full border-3 border-blue-600 border-t-transparent" />
-    </div>
-  );
+  return <GPPortalLoader ariaLabel="Loading application" className="min-h-screen bg-slate-50" />;
 }
 
 function GPPortalLayoutContent({ children }: { children: React.ReactNode }) {

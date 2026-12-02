@@ -6,6 +6,7 @@ import { apiClient } from "@/utils/apiClient";
 import { useGPPortal } from "@/components/gp-portal/GPPortalContext";
 import { getEventName } from "@/components/gp-portal/types";
 import SubmissionConfirmation, { type SubmissionState } from "@/components/gp-portal/SubmissionConfirmation";
+import GPPortalLoader from "@/components/gp-portal/GPPortalLoader";
 
 type SubmissionStatus = {
   submitted: boolean;
@@ -40,11 +41,7 @@ export default function SubmissionConfirmationPage() {
   }, [attempt]);
 
   if (!loaded) {
-    return (
-      <div className="flex min-h-[40vh] items-center justify-center" role="status" aria-label="Loading submission status">
-        <div className="h-8 w-8 animate-spin rounded-full border-3 border-blue-600 border-t-transparent" />
-      </div>
-    );
+    return <GPPortalLoader ariaLabel="Loading submission status" className="min-h-[40vh]" />;
   }
 
   if ("error" in loaded) {
