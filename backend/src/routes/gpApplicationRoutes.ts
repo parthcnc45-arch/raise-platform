@@ -1,22 +1,15 @@
 import express from 'express';
 import gpFormRoutes from './gpFormRoutes.js';
 import {
-  createGpApplication,
   requestGpAccessLink,
-  getGpApplications,
-  deleteGpApplication,
-  updateGpApplication,
   getGpApplicationByMagicToken,
   inspectGpMagicToken,
-  resendMagicLink,
   getGpSession,
   checkGpSessionForToken,
   logoutGpSession,
-  getGpApplicationDetails,
   getGpSubmission,
 } from '../controllers/gpApplicationController.js';
 import { listFirmUsers, addFirmUser, resendFirmUserLink, removeFirmUser } from '../controllers/gpFirmUserController.js';
-import { protect, authorize } from '../middleware/authMiddleware.js';
 import { requireGpSession } from '../middleware/gpSessionMiddleware.js';
 import { magicLinkLimiter, gpAccessLinkIpLimiter, gpAccessLinkEmailLimiter, gpFirmUserLimiter } from '../middleware/rateLimiter.js';
 
@@ -44,16 +37,5 @@ router.get('/session/firm-users', requireGpSession as any, listFirmUsers as any)
 router.post('/session/firm-users', gpFirmUserLimiter, requireGpSession as any, addFirmUser as any);
 router.post('/session/firm-users/:memberId/resend', gpFirmUserLimiter, requireGpSession as any, resendFirmUserLink as any);
 router.delete('/session/firm-users/:memberId', gpFirmUserLimiter, requireGpSession as any, removeFirmUser as any);
-
-// Admin routes: authenticated + admin / super_admin only
-router.use(protect as any);
-router.use(authorize('super_admin', 'admin') as any);
-
-router.post('/', createGpApplication as any);
-router.get('/', getGpApplications as any);
-router.get('/:id/details', getGpApplicationDetails as any);
-router.delete('/:id', deleteGpApplication as any);
-router.put('/:id', updateGpApplication as any);
-router.post('/:id/resend-magic-link', resendMagicLink as any);
 
 export default router;

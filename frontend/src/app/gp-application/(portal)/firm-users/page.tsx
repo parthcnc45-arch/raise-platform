@@ -8,7 +8,7 @@ import GPPortalLoader from "@/components/gp-portal/GPPortalLoader";
 type Member = { id: string; email: string; addedAt: string; accessed: boolean; lastAccessedAt: string | null };
 type Notice = { tone: "success" | "warning" | "error"; text: string };
 const noticeStyles: Record<Notice["tone"], string> = {
-  success: "border-[#2d9ab7]/30 bg-[#ebf6f8] text-[#116076]",
+  success: "border-green-200 bg-green-50 text-green-700",
   warning: "border-amber-200 bg-amber-50 text-amber-800",
   error: "border-rose-200 bg-rose-50 text-rose-700",
 };
