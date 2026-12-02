@@ -85,7 +85,7 @@ export const gpAccessLinkIpLimiter = rateLimit({
 // ...and per target email address, so one inbox cannot be flooded from many IPs.
 export const gpAccessLinkEmailLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 3,
+  limit: 5,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req: Request) => String(req.body?.email || '').toLowerCase().trim(),

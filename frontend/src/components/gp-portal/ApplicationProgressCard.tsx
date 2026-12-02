@@ -27,13 +27,19 @@ export default function ApplicationProgressCard({ firstName, eventName, draft }:
         </p>
         <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">Welcome back, {firstName}</h2>
         <p className="mt-2 max-w-md text-sm leading-6 text-slate-500">
-          {draft.submittedAt ? "Your application has been received." : draft.hasSavedDraft ? "Your draft is saved. You can continue where you left off." : "Open the form to start your application."}
+          {draft.isDeadlinePassed
+            ? "The application deadline for this event has passed. You can view your application in read-only mode."
+            : draft.submittedAt
+              ? "Your application has been received."
+              : draft.hasSavedDraft
+                ? "Your draft is saved. You can continue where you left off."
+                : "Open the form to start your application."}
         </p>
         <Link
-          href={draft.submittedAt && !draft.editableAfterSubmission ? "/gp-application/submitted" : "/gp-application/form?step=" + (draft.progress.nextStep ?? 1)}
+          href={draft.isDeadlinePassed ? "/gp-application/form?step=1" : draft.submittedAt && !draft.editableAfterSubmission ? "/gp-application/submitted" : "/gp-application/form?step=" + (draft.progress.nextStep ?? 1)}
           className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#116076] transition hover:text-[#0b4455]"
         >
-          {draft.editableAfterSubmission ? "Edit application" : draft.submittedAt ? "View submission" : draft.hasSavedDraft ? "Continue application" : "Start application"}
+          {draft.isDeadlinePassed ? "View application" : draft.editableAfterSubmission ? "Edit application" : draft.submittedAt ? "View submission" : draft.hasSavedDraft ? "Continue application" : "Start application"}
           <ArrowRight className="h-3.5 w-3.5" />
         </Link>
       </div>

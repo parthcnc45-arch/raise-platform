@@ -53,8 +53,9 @@ function Wizard({ company, eventName, draft }: GPApplicationWizardProps & { draf
   const router = useRouter();
   const pathname = usePathname();
   const stepParam = Number(useSearchParams().get("step"));
-  const locked = Boolean(draft.submittedAt) && !draft.editableAfterSubmission;
-  const allowed = draft.progress.nextStep ?? 5;
+  const deadlinePassed = Boolean(draft.isDeadlinePassed);
+  const locked = !deadlinePassed && Boolean(draft.submittedAt) && !draft.editableAfterSubmission;
+  const allowed = deadlinePassed ? 5 : (draft.progress.nextStep ?? 5);
   const step = Number.isInteger(stepParam) && stepParam >= 1 && stepParam <= allowed ? stepParam : allowed;
   const currentStep = step - 1;
   const goToStep = (index: number) => router.push(`${pathname}?step=${index + 1}`, { scroll: false });
@@ -272,6 +273,13 @@ function Wizard({ company, eventName, draft }: GPApplicationWizardProps & { draf
   };
   const handleNext = (e: FormEvent) => {
     e.preventDefault();
+    if (deadlinePassed) {
+      if (currentStep < 4) {
+        goToStep(currentStep + 1);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      return;
+    }
     if (!validateStep()) { setErrorScrollTick(tick => tick + 1); return; }
     void run("", async () => {
       await persist(true);
@@ -340,12 +348,18 @@ function Wizard({ company, eventName, draft }: GPApplicationWizardProps & { draf
         </div>
       </div>
 
+      {deadlinePassed && (
+        <div role="status" className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900">
+          <strong>Read-only mode:</strong> The application deadline for {eventName || "this event"} has passed. You can view your answers, but editing and submitting are disabled.
+        </div>
+      )}
+
       <form
         noValidate
         onSubmit={handleNext}
         className=""
       >
-        <fieldset disabled={isBusy} inert={isBusy} className="min-w-0">
+        <fieldset disabled={isBusy || deadlinePassed} inert={isBusy} className="min-w-0">
         {/* ==================== PAGE 1 OF 5 ==================== */}
         {currentStep === 0 && (
           <div className="space-y-5 [&>div]:rounded-2xl [&>div]:border [&>div]:border-slate-200 [&>div]:bg-white [&>div]:p-5 [&>div]:shadow-sm sm:[&>div]:p-6">
@@ -842,44 +856,69 @@ function Wizard({ company, eventName, draft }: GPApplicationWizardProps & { draf
         )}
 
         {previewError && step === 5 && <p className="mt-3 text-sm" role="status">Could not load the image preview. <button type="button" className="underline" onClick={() => { setPreviewError(false); setPreviewAttempt(n => n + 1); }}>Retry preview</button></p>}
+        </fieldset>
         {/* ==================== BOTTOM ACTION BUTTONS ==================== */}
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div>
             {currentStep > 0 && (
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={handleBack}
                 className="mr-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-700 shadow-sm transition hover:bg-slate-50"
               >
                 Back
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => void run("Saving…", async () => {
-                await persist(false);
-                if (mounted.current) router.push("/gp-application/overview");
-              })}
-              className="hover:bg-slate-200 rounded-lg border border-slate-300 bg-slate-100 px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500 shadow-sm"
-            >
-              Save for Later
-            </button>
+            {!deadlinePassed && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => void run("Saving…", async () => {
+                  await persist(false);
+                  if (mounted.current) router.push("/gp-application/overview");
+                })}
+                className="hover:bg-slate-200 rounded-lg border border-slate-300 bg-slate-100 px-5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500 shadow-sm"
+              >
+                Save for Later
+              </button>
+            )}
           </div>
 
           <div>
-            <button
-              type="submit"
-              className="rounded-lg bg-[#2d9ab7] px-7 py-2.5 text-xs font-semibold uppercase tracking-wide text-white shadow-sm transition hover:bg-[#258399] focus:outline-none focus:ring-2 focus:ring-[#2d9ab7]/40"
-            >
-              {currentStep < 4
-                ? "Save & Continue"
-                : finalSubmission.publishOption === "Yes"
-                  ? "Preview Profile"
-                  : "Submit Application"}
-            </button>
+            {deadlinePassed ? (
+              currentStep < 4 ? (
+                <button
+                  type="submit"
+                  disabled={isBusy}
+                  className="rounded-lg bg-[#2d9ab7] px-7 py-2.5 text-xs font-semibold uppercase tracking-wide text-white shadow-sm transition hover:bg-[#258399] focus:outline-none focus:ring-2 focus:ring-[#2d9ab7]/40"
+                >
+                  Next
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => router.push("/gp-application/overview")}
+                  className="rounded-lg bg-[#2d9ab7] px-7 py-2.5 text-xs font-semibold uppercase tracking-wide text-white shadow-sm transition hover:bg-[#258399] focus:outline-none focus:ring-2 focus:ring-[#2d9ab7]/40"
+                >
+                  Back to Overview
+                </button>
+              )
+            ) : (
+              <button
+                type="submit"
+                disabled={isBusy}
+                className="rounded-lg bg-[#2d9ab7] px-7 py-2.5 text-xs font-semibold uppercase tracking-wide text-white shadow-sm transition hover:bg-[#258399] focus:outline-none focus:ring-2 focus:ring-[#2d9ab7]/40"
+              >
+                {currentStep < 4
+                  ? "Save & Continue"
+                  : finalSubmission.publishOption === "Yes"
+                    ? "Preview Profile"
+                    : "Submit Application"}
+              </button>
+            )}
           </div>
         </div>
-        </fieldset>
         {busy && <p role="status" className="mt-3 text-sm text-slate-600">{busy}</p>}
         {notice && <p role="alert" className="mt-3 text-sm text-red-700">{notice}</p>}
       </form>

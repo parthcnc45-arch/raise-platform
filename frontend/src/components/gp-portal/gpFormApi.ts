@@ -16,6 +16,7 @@ export type Draft = {
   hasSavedDraft: boolean;
   progress: Progress;
   editableAfterSubmission: boolean;
+  isDeadlinePassed?: boolean;
   submittedAt: string | null;
   reference: string | null;
   files: Record<FileKind, { id: string; original_file_name: string } | null>;

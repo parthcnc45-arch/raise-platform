@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, LoaderCircle, LockKeyhole, TriangleAlert } from "lucide-react";
-import { checkLinkSession, inspectApplicationLink, INVITATION_VERIFICATION_REQUIRED, MAGIC_LINK_USED, redeemApplicationLink, redeemApplicationLinkOnce, type AccessResult, type InvitationDetails } from "../verifyApplicationLink";
+import { inspectApplicationLink, INVITATION_VERIFICATION_REQUIRED, MAGIC_LINK_USED, redeemApplicationLink, redeemApplicationLinkOnce, type AccessResult, type InvitationDetails } from "../verifyApplicationLink";
 import GPEntryHeader from "./GPEntryHeader";
 
 const steps = [
@@ -105,10 +105,6 @@ export default function InvitedFirmAccess({ token }: { token: string }) {
     const controller = new AbortController();
     const { signal } = controller;
     (async () => {
-      const existing = await checkLinkSession(token, signal);
-      if (signal.aborted) return;
-      if (existing.ok) return setView(toView(existing));
-
       const status = await inspectApplicationLink(token, signal);
       if (signal.aborted) return;
       if (!status.ok) return setView(toView(status));

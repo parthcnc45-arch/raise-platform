@@ -8,6 +8,8 @@ export type GPApplication = {
   company?: string;
   event_id?: string;
   event_name?: string | null;
+  event_end_date?: string | null;
+  is_deadline_passed?: boolean;
   eventName?: string;
   event?: string | { name?: string } | Array<{ name?: string }>;
   events?: { name?: string } | Array<{ name?: string }>;

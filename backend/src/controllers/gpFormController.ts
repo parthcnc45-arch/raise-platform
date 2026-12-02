@@ -2,7 +2,17 @@ import type { Response } from 'express';
 import { createHash, randomUUID } from 'node:crypto';
 import { supabase } from '../config/supabase.js';
 import type { GpSessionRequest } from '../middleware/gpSessionMiddleware.js';
+import { isApplicationDeadlinePassed } from './gpApplicationController.js';
 import { draftSteps, formProgress, FormRequestError, object, parseStep } from '../services/gpFormFields.js';
+
+function assertApplicationEditable(req: GpSessionRequest) {
+  if (isApplicationDeadlinePassed(req.gpApplication)) {
+    throw new FormRequestError(
+      403,
+      'The application deadline for this event has passed. Applications can no longer be edited or submitted.',
+    );
+  }
+}
 
 type DbError = { code?: string; message: string };
 
@@ -36,11 +46,13 @@ export async function getDraft(req: GpSessionRequest, res: Response) {
     firm_name: data.company, contact_email: data.email,
   };
   const progress = formProgress(data.submitted_at ? 5 : answers.last_completed_step ?? 0);
+  const deadlinePassed = isApplicationDeadlinePassed(req.gpApplication);
   res.json({ success: true, data: {
     hasSavedDraft: Boolean(saved),
     steps: draftSteps(saved ?? defaults, data.funds, data.companies),
     progress: { ...progress, nextStep: data.submitted_at ? null : progress.nextStep },
-    editableAfterSubmission: Boolean(data.submitted_at),
+    editableAfterSubmission: Boolean(data.submitted_at) && !deadlinePassed,
+    isDeadlinePassed: deadlinePassed,
     submittedAt: data.submitted_at, reference: data.submission_reference,
     files: { deck: data.decks[0] ?? null, company_logo: data.images.find(i => i.image_type === 'company_logo') ?? null,
       headshot: data.images.find(i => i.image_type === 'headshot') ?? null },
@@ -48,6 +60,7 @@ export async function getDraft(req: GpSessionRequest, res: Response) {
 }
 
 export async function saveStep(req: GpSessionRequest, res: Response) {
+  assertApplicationEditable(req);
   if (!req.is('application/json')) throw new FormRequestError(415, 'Send application/json.');
   const step = Number(req.params.step);
   const { answers, rows, complete } = parseStep(step, req.body);
@@ -59,6 +72,7 @@ export async function saveStep(req: GpSessionRequest, res: Response) {
 }
 
 export async function submitForm(req: GpSessionRequest, res: Response) {
+  assertApplicationEditable(req);
   if (!req.is('application/json')) throw new FormRequestError(415, 'Send an empty JSON object to submit the saved application.');
   if (Object.keys(object(req.body)).length) throw new FormRequestError(400, 'Submit accepts an empty JSON object.');
   const { data, error } = await supabase.rpc('gp_form_submit', { p_id: req.gpApplication.id }).single<{
@@ -88,6 +102,7 @@ function fileType(bytes: Buffer) {
 }
 
 export async function uploadFile(req: GpSessionRequest, res: Response) {
+  assertApplicationEditable(req);
   const { kind, bucket } = attachment(req.params.kind);
   const name = req.query.name;
   if (typeof name !== 'string' || !name.trim() || name.length > 255 || /[\\/\x00-\x1f\x7f]/.test(name)) {
@@ -132,6 +147,7 @@ export async function getFile(req: GpSessionRequest, res: Response) {
 }
 
 export async function removeFile(req: GpSessionRequest, res: Response) {
+  assertApplicationEditable(req);
   const { kind } = attachment(req.params.kind);
   const { error } = await supabase.rpc('gp_form_set_file', {
     p_id: req.gpApplication.id, p_kind: kind, p_file_id: null, p_name: null, p_mime: null, p_bytes: null, p_checksum: null,

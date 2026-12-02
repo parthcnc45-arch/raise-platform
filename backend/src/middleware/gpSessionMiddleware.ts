@@ -133,7 +133,7 @@ export const requireGpSession = async (req: GpSessionRequest, res: Response, nex
 
     const { data: application, error } = await supabase
       .from('gp_applications')
-      .select('*, events:event_id(name)')
+      .select('*, events:event_id(name, application_end_date)')
       .eq('id', decoded.sub)
       .is('deleted_at', null)
       .maybeSingle();

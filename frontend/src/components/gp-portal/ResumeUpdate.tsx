@@ -13,6 +13,8 @@ type ResumeUpdateProps = {
   firmName: string;
   databasePermission: DatabasePermission;
   reference?: string | null;
+  editable?: boolean;
+  deadlinePassed?: boolean;
 };
 
 const HERO: Record<ResumeProgress, { title: string; text: string; badge: string }> = {
@@ -68,11 +70,13 @@ export default function ResumeUpdate({
   firmName,
   databasePermission,
   reference,
+  editable: editableProp,
+  deadlinePassed = false,
 }: ResumeUpdateProps) {
   const hero = HERO[progress];
   const submitted = progress === "submitted";
 
-  const editable = submitted;
+  const editable = editableProp ?? (submitted && !deadlinePassed);
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-8 sm:px-6">
@@ -125,9 +129,17 @@ export default function ResumeUpdate({
         <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
           <div>
             <h3 className="text-base font-bold text-slate-900">Application form</h3>
-            <p className="mt-1 text-xs text-slate-500">{submitted && !editable ? "Review your submission confirmation." : "Open your form to view or edit your answers."}</p>
+            <p className="mt-1 text-xs text-slate-500">
+              {deadlinePassed
+                ? "The application deadline for this event has passed. Applications can no longer be edited."
+                : submitted && !editable
+                  ? "Review your submission confirmation."
+                  : "Open your form to view or edit your answers."}
+            </p>
           </div>
-          {submitted && !editable ? <Link href="/gp-application/submitted" className={primaryLink}>View submission →</Link> : (
+          {deadlinePassed ? (
+            <Link href="/gp-application/form?step=1" className={primaryLink}>View application →</Link>
+          ) : submitted && !editable ? <Link href="/gp-application/submitted" className={primaryLink}>View submission →</Link> : (
             <Link href={"/gp-application/form?step=" + (nextStep ?? 1)} className={primaryLink}>
               {editable ? "Edit application" : progress === "inProgress" ? "Continue application" : "Start application"} →
             </Link>
@@ -139,14 +151,17 @@ export default function ResumeUpdate({
       <section className={card}>
         <h2 className={cardTitle}>Need to update LP database consent?</h2>
         <p className="text-sm leading-relaxed text-slate-600">
-          Open the permission section to review your independent opt-in and sharing choices. After the event closing date,
-          ask RAISE staff to make changes. Changes you make before then apply to your submitted application.
+          {deadlinePassed
+            ? "The event closing date has passed. Ask RAISE staff to make any changes to your LP database consent."
+            : "Open the permission section to review your independent opt-in and sharing choices. After the event closing date, ask RAISE staff to make changes. Changes you make before then apply to your submitted application."}
         </p>
-        <div className="mt-4">
-          <Link href="/gp-application/form?step=5" className={primaryLink}>
-            Review current permissions →
-          </Link>
-        </div>
+        {!deadlinePassed && (
+          <div className="mt-4">
+            <Link href="/gp-application/form?step=5" className={primaryLink}>
+              Review current permissions →
+            </Link>
+          </div>
+        )}
       </section>
 
       {/* What can still change */}

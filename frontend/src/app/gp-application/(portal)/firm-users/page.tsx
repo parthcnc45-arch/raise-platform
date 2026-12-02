@@ -261,9 +261,6 @@ export default function FirmUsersPage() {
                 </select>
               </div>
             </div>
-            <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-800">
-              Invitations are approved. Whether invited users can submit the application, change consent, or invite others requires a role-permissions decision.
-            </p>
             <button type="submit" disabled={busy || !canManage} className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#2d9ab7] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#258399] disabled:cursor-not-allowed disabled:opacity-60">
               <Send className="h-4 w-4" /> {busy ? "Sending…" : "Send invitation"}
             </button>

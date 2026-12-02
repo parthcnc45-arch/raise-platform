@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Modal from "@/components/ui/Modal";
+import Pagination from "@/components/ui/Pagination";
 import { useDashboardDemoEvent } from "@/components/layout/DashboardDemoEvent";
 import { demoApplications, type DemoApplication } from "@/components/layout/dashboardDemoData";
 import styles from "../dashboard.module.css";
@@ -42,12 +43,15 @@ const emptyFilters: Filters = {
   attending: "",
 };
 
+const ITEMS_PER_PAGE = 10;
+
 type Dialog = { title: string; text: string } | { application: DemoApplication };
 
 export default function ApplicationsClient() {
   const { demoEvent } = useDashboardDemoEvent();
   const [searchInput, setSearchInput] = useState("");
   const [filters, setFilters] = useState<Filters>(emptyFilters);
+  const [currentPage, setCurrentPage] = useState(1);
   const [dialog, setDialog] = useState<Dialog | null>(null);
 
   const eventApps = useMemo(
@@ -76,6 +80,16 @@ export default function ApplicationsClient() {
       return true;
     });
   }, [eventApps, filters]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filters, demoEvent]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / ITEMS_PER_PAGE));
+  const paginated = useMemo(() => {
+    const start = (currentPage - 1) * ITEMS_PER_PAGE;
+    return filtered.slice(start, start + ITEMS_PER_PAGE);
+  }, [filtered, currentPage]);
 
   const handleSearch = (event: FormEvent) => {
     event.preventDefault();
@@ -324,7 +338,7 @@ export default function ApplicationsClient() {
                   </td>
                 </tr>
               ) : (
-                filtered.map((application) => (
+                paginated.map((application) => (
                   <tr key={application.id}>
                     <td>
                       <button
@@ -373,6 +387,16 @@ export default function ApplicationsClient() {
             </tbody>
           </table>
         </div>
+
+        {filtered.length > 0 && (
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalRecords={filtered.length}
+            itemsPerPage={ITEMS_PER_PAGE}
+            onPageChange={setCurrentPage}
+          />
+        )}
       </section>
 
       {dialog && (

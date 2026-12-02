@@ -18,6 +18,8 @@ export default function ResumeUpdatePage() {
       firmName={application?.company || ""}
       databasePermission={choice === true || choice === "Yes" ? "optedIn" : choice === false || choice === "No" ? "optedOut" : "notChosen"}
       reference={status.reference}
+      editable={draft.editableAfterSubmission}
+      deadlinePassed={Boolean(draft.isDeadlinePassed)}
     />;
   }}</PortalResource>;
 }

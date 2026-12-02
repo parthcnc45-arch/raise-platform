@@ -31,6 +31,8 @@ const toPublicApplication = (app: any, member?: { email: string } | null) => {
     event: app.event_id,
     event_id: app.event_id,
     event_name: eventRelation?.name || null,
+    event_end_date: eventRelation?.application_end_date || null,
+    is_deadline_passed: isApplicationDeadlinePassed(app),
     status: app.status,
     created_at: app.created_at,
     updated_at: app.updated_at,
@@ -72,11 +74,18 @@ const formatDeadline = (dateStr?: string | null): string => {
   }
 };
 
-const hasOpenApplicationDeadline = (deadline: string | null | undefined, now = Date.now()) => {
+export const hasOpenApplicationDeadline = (deadline: string | null | undefined, now = Date.now()) => {
   if (!deadline) return false;
   const closesAt = new Date(deadline);
   // The application window includes the entire deadline day in UTC.
   return closesAt.setUTCHours(23, 59, 59, 999) >= now;
+};
+
+export const isApplicationDeadlinePassed = (application: any, now = Date.now()): boolean => {
+  const eventRelation = Array.isArray(application?.events) ? application.events[0] : application?.events;
+  const deadline = eventRelation?.application_end_date;
+  if (!deadline) return false;
+  return !hasOpenApplicationDeadline(deadline, now);
 };
 
 const getSelectedGpIntakeEvent = async () => {
